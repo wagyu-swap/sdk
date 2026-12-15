@@ -1,0 +1,163 @@
+{
+  "$comment": "The data both SDKs share, written once. `pnpm generate` writes packages/sdk/src/generated/tables.ts from it, and `uv run python scripts/generate.py` (in python/) writes python/src/wagyu_sdk/_tables.py. Edit this file, never the outputs; CI fails when an output differs from the commit.",
+  "chains": {
+    "monero": {
+      "id": 0,
+      "key": "monero",
+      "nativeToken": "XMR",
+      "nativeDecimals": 12,
+      "name": "Monero",
+      "nativeSymbol": "XMR",
+      "addressFamily": "monero",
+      "explorer": "https://xmrchain.net/tx/"
+    },
+    "zcash": {
+      "id": 133,
+      "key": "zcash",
+      "nativeToken": "ZEC",
+      "nativeDecimals": 8,
+      "name": "Zcash",
+      "nativeSymbol": "ZEC",
+      "addressFamily": "zcash"
+    },
+    "ethereum": {
+      "id": 1,
+      "key": "eth",
+      "nativeToken": "0x0000000000000000000000000000000000000000",
+      "nativeDecimals": 18,
+      "name": "Ethereum",
+      "nativeSymbol": "ETH",
+      "addressFamily": "evm",
+      "explorer": "https://etherscan.io/tx/"
+    },
+    "arbitrum": {
+      "id": 42161,
+      "key": "arb",
+      "nativeToken": "0x0000000000000000000000000000000000000000",
+      "nativeDecimals": 18,
+      "name": "Arbitrum",
+      "nativeSymbol": "ETH",
+      "addressFamily": "evm",
+      "explorer": "https://arbiscan.io/tx/"
+    },
+    "base": {
+      "id": 8453,
+      "key": "bas",
+      "nativeToken": "0x0000000000000000000000000000000000000000",
+      "nativeDecimals": 18,
+      "name": "Base",
+      "nativeSymbol": "ETH",
+      "addressFamily": "evm",
+      "explorer": "https://basescan.org/tx/"
+    },
+    "bsc": {
+      "id": 56,
+      "key": "bsc",
+      "nativeToken": "0x0000000000000000000000000000000000000000",
+      "nativeDecimals": 18,
+      "name": "BSC",
+      "nativeSymbol": "BNB",
+      "addressFamily": "evm",
+      "explorer": "https://bscscan.com/tx/"
+    },
+    "hyperEvm": {
+      "id": 999,
+      "key": "hyp",
+      "nativeToken": "0x0000000000000000000000000000000000000000",
+      "nativeDecimals": 18,
+      "name": "HyperEVM",
+      "nativeSymbol": "HYPE",
+      "addressFamily": "evm",
+      "explorer": "https://purrsec.com/tx/"
+    },
+    "robinhood": {
+      "id": 4663,
+      "key": "out",
+      "nativeToken": "0x0000000000000000000000000000000000000000",
+      "nativeDecimals": 18,
+      "name": "Robinhood Chain",
+      "nativeSymbol": "ETH",
+      "addressFamily": "evm",
+      "explorer": "https://robinhoodchain.blockscout.com/tx/"
+    },
+    "arc": {
+      "id": 5042,
+      "key": "arc",
+      "name": "Arc",
+      "nativeSymbol": "USDC",
+      "addressFamily": "evm",
+      "explorer": "https://explorer.arc.io/tx/"
+    },
+    "solana": {
+      "id": 1151111081099710,
+      "key": "sol",
+      "nativeToken": "11111111111111111111111111111111",
+      "nativeDecimals": 9,
+      "name": "Solana",
+      "nativeSymbol": "SOL",
+      "addressFamily": "solana",
+      "explorer": "https://solscan.io/tx/"
+    },
+    "bitcoin": {
+      "id": 20000000000001,
+      "key": "btc",
+      "nativeToken": "bitcoin",
+      "nativeDecimals": 8,
+      "name": "Bitcoin",
+      "nativeSymbol": "BTC",
+      "addressFamily": "bitcoin",
+      "explorer": "https://mempool.space/tx/"
+    },
+    "tron": {
+      "id": 728126428,
+      "key": "trn",
+      "nativeToken": "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb",
+      "nativeDecimals": 6,
+      "name": "Tron",
+      "nativeSymbol": "TRX",
+      "addressFamily": "tron",
+      "explorer": "https://tronscan.org/#/transaction/"
+    },
+    "hyperliquid": {
+      "id": 1337,
+      "key": "hpl",
+      "name": "Hyperliquid",
+      "nativeSymbol": "USDC",
+      "$comment": "Hyperliquid accounts are EVM addresses, though the chain itself is not an EVM.",
+      "addressFamily": "evm",
+      "explorer": "https://app.hyperliquid.xyz/explorer/tx/"
+    },
+    "sui": {
+      "id": 784,
+      "key": "sui",
+      "name": "Sui",
+      "nativeSymbol": "SUI",
+      "addressFamily": "sui",
+      "explorer": "https://suivision.xyz/txblock/"
+    }
+  },
+  "routeExplorers": [
+    { "chainId": 10, "name": "Optimism", "explorer": "https://optimistic.etherscan.io/tx/" },
+    { "chainId": 137, "name": "Polygon", "explorer": "https://polygonscan.com/tx/" },
+    { "chainId": 43114, "name": "Avalanche C-Chain", "explorer": "https://snowtrace.io/tx/" }
+  ],
+  "evmNativeTokens": [
+    "native",
+    "0x0000000000000000000000000000000000000000",
+    "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  ],
+  "wordCoinFamilies": ["monero", "zcash", "bitcoin"],
+  "bridgeAssets": [
+    { "key": "xmr", "chain": "monero", "wrappedSymbol": "HXMR" },
+    { "key": "trx", "chain": "tron" },
+    { "key": "zec", "chain": "zcash" }
+  ],
+  "retrySafeWrites": [
+    "quoteSwap",
+    "coinflipPresence",
+    "submitRefundAddress",
+    "submitPayoutAddress",
+    "submitOrderReview"
+  ],
+  "creates": ["createSwapOrder", "createBridgeOrder"]
+}

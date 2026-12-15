@@ -1,0 +1,31 @@
+{
+  "name": "wagyu-sdk",
+  "private": true,
+  "description": "Official SDKs for the Wagyu API: a Monero (XMR) swap API for cross-chain swaps, and the native Monero bridge (XMR ⇄ HXMR on Hyperliquid).",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "sync": "pnpm --filter @wagyu-swap/codegen sync",
+    "generate": "pnpm --filter @wagyu-swap/codegen generate",
+    "fixtures": "node tools/codegen/fixtures.ts",
+    "build": "pnpm --recursive build",
+    "typecheck": "pnpm --recursive typecheck && tsc -p tools/tsconfig.json",
+    "test": "pnpm --recursive test",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm public-surface && pnpm docs:check",
+    "release:check": "pnpm check && cd packages/sdk && npm publish --dry-run --ignore-scripts",
+    "public-surface": "node tools/public-surface.ts",
+    "docs:sync": "node tools/docs-sync.ts",
+    "docs:check": "node tools/docs-sync.ts --check && node tools/docs-snippets.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.4",
+    "@changesets/cli": "3.0.3",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@wagyu-swap/codegen",
+  "private": true,
+  "description": "Generates the TypeScript SDK's types from openapi.json.",
+  "type": "module",
+  "scripts": {
+    "generate": "node generate.ts",
+    "sync": "node sync.ts"
+  },
+  "dependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "6.0.3"
+  }
+}

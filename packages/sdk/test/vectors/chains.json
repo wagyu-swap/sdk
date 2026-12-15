@@ -1,0 +1,141 @@
+{
+  "$comment": "Cases both SDKs test isNativeToken (is_native_token) and transactionUrl (transaction_url) against: packages/sdk/test/chains.test.ts and python/tests/test_flows.py. `expected: null` is undefined in TypeScript, None in Python.",
+  "isNativeToken": [
+    {
+      "chainId": 42161,
+      "id": "native",
+      "expected": true
+    },
+    {
+      "chainId": 8453,
+      "id": " NATIVE ",
+      "expected": true
+    },
+    {
+      "chainId": 42161,
+      "id": "0x0000000000000000000000000000000000000000",
+      "expected": true
+    },
+    {
+      "chainId": 8453,
+      "id": " 0x0000000000000000000000000000000000000000 ",
+      "expected": true
+    },
+    {
+      "chainId": 42161,
+      "id": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+      "expected": true
+    },
+    {
+      "chainId": 8453,
+      "id": " 0xEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE ",
+      "expected": true
+    },
+    {
+      "chainId": 42161,
+      "id": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+      "expected": false,
+      "note": "USDC"
+    },
+    {
+      "chainId": 424242,
+      "id": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+      "expected": true,
+      "note": "a chain the SDK does not know is read as EVM"
+    },
+    {
+      "chainId": 0,
+      "id": "XMR",
+      "expected": true
+    },
+    {
+      "chainId": 728126428,
+      "id": "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb",
+      "expected": true
+    },
+    {
+      "chainId": 728126428,
+      "id": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+      "expected": false,
+      "note": "USDT"
+    },
+    {
+      "chainId": 728126428,
+      "id": "0x0000000000000000000000000000000000000000",
+      "expected": false
+    },
+    {
+      "chainId": 728126428,
+      "id": "native",
+      "expected": true
+    },
+    {
+      "chainId": 0,
+      "id": "xmr",
+      "expected": true
+    },
+    {
+      "chainId": 20000000000001,
+      "id": "Bitcoin",
+      "expected": true
+    },
+    {
+      "chainId": 1151111081099710,
+      "id": "11111111111111111111111111111111",
+      "expected": true
+    },
+    {
+      "chainId": 1151111081099710,
+      "id": "So11111111111111111111111111111111111111112",
+      "expected": false,
+      "note": "wrapped SOL"
+    },
+    {
+      "chainId": 1337,
+      "id": "0x0000000000000000000000000000000000000000",
+      "expected": false,
+      "note": "a chain whose coin the SDK does not know: no EVM sentinel names it"
+    },
+    {
+      "chainId": 5042,
+      "id": "native",
+      "expected": false,
+      "note": "a chain whose coin the SDK does not know"
+    }
+  ],
+  "transactionUrl": [
+    {
+      "chainId": 1,
+      "txHash": "0xabc",
+      "expected": "https://etherscan.io/tx/0xabc"
+    },
+    {
+      "chainId": 728126428,
+      "txHash": "a/b",
+      "expected": "https://tronscan.org/#/transaction/a%2Fb",
+      "note": "the hash is escaped"
+    },
+    {
+      "chainId": 137,
+      "txHash": "0xabc",
+      "expected": "https://polygonscan.com/tx/0xabc",
+      "note": "a chain a route passes through"
+    },
+    {
+      "chainId": 133,
+      "txHash": "abc",
+      "expected": null,
+      "note": "no explorer known for Zcash"
+    },
+    {
+      "chainId": -1,
+      "txHash": "abc",
+      "expected": null
+    },
+    {
+      "chainId": 424242,
+      "txHash": "x",
+      "expected": null
+    }
+  ]
+}

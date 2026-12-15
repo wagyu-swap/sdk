@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "isolatedDeclarations": false,
+    "paths": {
+      "@wagyu-swap/sdk": ["../src/index.ts"]
+    }
+  },
+  "include": ["../src", ".", "../examples"]
+}

@@ -1,0 +1,95 @@
+{
+  "name": "@wagyu-swap/sdk",
+  "version": "1.8.0",
+  "description": "Monero (XMR) swap API SDK for TypeScript: quote, create and track cross-chain swaps (BTC, ETH, SOL, USDT, USDC and more to and from XMR), the native Monero bridge (XMR ⇄ HXMR on Hyperliquid), and the API's own address validation. No API key.",
+  "keywords": [
+    "wagyu",
+    "monero",
+    "xmr",
+    "hxmr",
+    "hyperliquid",
+    "swap",
+    "cross-chain",
+    "bridge",
+    "api",
+    "sdk",
+    "typescript",
+    "monero-swap",
+    "xmr-swap",
+    "swap-api",
+    "crypto-swap",
+    "exchange-api",
+    "bitcoin",
+    "ethereum",
+    "solana",
+    "tron",
+    "usdt",
+    "usdc",
+    "address-validation",
+    "zcash",
+    "sui",
+    "effect"
+  ],
+  "author": "Wagyu",
+  "homepage": "https://docs.wagyu.xyz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wagyu-swap/sdk.git",
+    "directory": "packages/sdk"
+  },
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./effect": {
+      "types": "./dist/effect.d.ts",
+      "default": "./dist/effect.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.4.0",
+    "@scure/base": "^2.4.0"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/core": "0.18.5",
+    "@scure/btc-signer": "2.4.1",
+    "@types/node": "26.6.6",
+    "effect": "4.1.0",
+    "publint": "0.3.25",
+    "tsdown": "0.23.3",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12"
+  },
+  "bugs": {
+    "url": "https://t.me/wagyu_support"
+  },
+  "peerDependencies": {
+    "effect": "^4.1.0"
+  },
+  "peerDependenciesMeta": {
+    "effect": {
+      "optional": true
+    }
+  }
+}

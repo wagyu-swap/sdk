@@ -1,0 +1,1228 @@
+"""The sync client. Generated from _async_client.py by scripts/unasync.py. Do not edit."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from decimal import Decimal
+from time import sleep as _sleep
+from types import TracebackType
+from typing import Any, Literal, overload
+
+import httpx
+
+from . import _adapt as adapt
+from ._base import (
+    DEFAULT_TIMEOUT,
+    Call,
+    ClientLogger,
+    LogLevel,
+    OrderTypes,
+    Paginator,
+    Reply,
+    RequestOptions,
+    Settings,
+    api_error,
+    backoff,
+    build_call,
+    connection_error,
+    for_other_requests,
+    is_transient,
+    loggable,
+    order_access,
+    owner_session,
+    poll_interval,
+    read_json,
+    request_id_of,
+    retry_wait,
+    settings,
+    transient_wait,
+    visible_state,
+)
+from ._base import adapt as translate
+from ._base import gather as _gather
+from ._errors import WagyuApiError, WagyuDepositAddressError, WagyuError, WagyuReadBackError, WagyuTokenError
+from ._model import (
+    Asset,
+    BridgeAsset,
+    CreatedBridgeOrder,
+    CreatedSwapOrder,
+    DailyStats,
+    Fill,
+    LeaderboardEntry,
+    OrderReview,
+    OrderSummary,
+    Page,
+    PayeeShare,
+    PointsBalance,
+    Quote,
+    ReadyDeposit,
+    RecentOrder,
+    RouteStats,
+    SiteNotice,
+    SwapAssets,
+    SwapTerms,
+    Token,
+)
+from ._model import BridgeOrder as BridgeOrderModel
+from ._model import CoinflipOrder as CoinflipOrderModel
+from ._model import SwapOrder as SwapOrderModel
+from ._money import bps_to_percent
+from ._operations import OperationId
+from ._units import to_atomic
+
+AnyOrder = SwapOrderModel | BridgeOrderModel | CoinflipOrderModel
+AssetInput = str | tuple[str | int, str] | Asset
+"""An asset in a request: a coin by symbol (`"BTC"`), `(chain, token)` with a chain name or id and a token symbol
+or address (`("arbitrum", "USDC")`), or any `Asset` or `Token` the SDK returned."""
+OrderRef = str | AnyOrder
+"""An order in a call: the order returned by `create` (it carries `session_id`), any order the SDK read, or an id
+(with `session_id=...` or `recipient=...` beside it)."""
+
+
+class Transport:
+    """Sends API calls: URLs, credentials, timeouts, retries and errors."""
+
+    def __init__(self, settings: Settings, http_client: httpx.Client | None) -> None:
+        self.settings = settings
+        self.log = ClientLogger(settings.log_level)
+        self._owns_client = http_client is None
+        # An injected client keeps its own timeout unless `timeout=` is passed; the SDK's own has the default.
+        self.http = http_client if http_client is not None else httpx.Client(timeout=DEFAULT_TIMEOUT)
+
+    def _timeout(self, call: Call) -> str:
+        """The timeout `call` ran with, for an error message."""
+        seconds = call.timeout if call.timeout is not None else self.http.timeout.read
+        return "its timeout" if seconds is None else f"{seconds} s"
+
+    def send(
+        self,
+        operation: str,
+        *,
+        path: Mapping[str, str] | None = None,
+        query: Mapping[str, object] | None = None,
+        body: object = None,
+        session_id: str | None = None,
+        options: RequestOptions | None = None,
+    ) -> Any:
+        """Sends an operation and returns its JSON body, or raises a WagyuError."""
+        reply = self.exchange(operation, path=path, query=query, body=body, session_id=session_id, options=options)
+        return reply.data
+
+    def exchange(
+        self,
+        operation: str,
+        *,
+        path: Mapping[str, str] | None = None,
+        query: Mapping[str, object] | None = None,
+        body: object = None,
+        session_id: str | None = None,
+        options: RequestOptions | None = None,
+    ) -> Reply:
+        """Sends an operation and returns its JSON body with the API's id for the request, or raises a WagyuError."""
+        call = build_call(
+            self.settings, operation, path=path, query=query, body=body, session_id=session_id, options=options
+        )
+        attempt = 0
+        while True:
+            self.log.debug("%s (attempt %d)", loggable(call), attempt)
+            started = time.monotonic()
+            try:
+                response = self.http.request(
+                    call.method,
+                    call.url,
+                    headers=call.headers,
+                    content=call.content,
+                    timeout=httpx.USE_CLIENT_DEFAULT if call.timeout is None else call.timeout,
+                )
+            except httpx.HTTPError as cause:
+                # Every httpx failure, not only a transport one: a broken encoding or too many redirects too.
+                error = connection_error(call, cause, self._timeout(call))
+            else:
+                data = read_json(response)
+                self.log.debug(
+                    "%s %s (%d ms)", response.status_code, loggable(call), (time.monotonic() - started) * 1000
+                )
+                if response.is_success:
+                    return Reply(data, request_id_of(response))
+                api = api_error(call, response, data)
+                wait = retry_wait(api, attempt, call)
+                if wait is None:
+                    if response.status_code >= 500:
+                        self.log.error("%s: %s %s", operation, api.status, api.code)
+                    raise api
+                self.log.warning("%s: %s %s; retrying in %d ms", operation, api.status, api.code, wait * 1000)
+                _sleep(wait)
+                attempt += 1
+                continue
+            if attempt >= call.max_retries:
+                self.log.error("%s", error)
+                raise error
+            wait = backoff(attempt)
+            self.log.warning("%s; retrying in %d ms", error, wait * 1000)
+            _sleep(wait)
+            attempt += 1
+
+    def close(self) -> None:
+        if self._owns_client:
+            self.http.close()
+
+
+class Swaps:
+    """Cross-chain swaps: list assets, quote, create. Follow the order with `wagyu.orders`."""
+
+    def __init__(self, transport: Transport, tokens: adapt.TokenCache, types: OrderTypes) -> None:
+        self._transport = transport
+        self._tokens = tokens
+        self._types = types
+
+    def quote(
+        self,
+        from_: AssetInput,
+        to: AssetInput,
+        *,
+        amount: str | Decimal | None = None,
+        to_amount: str | Decimal | None = None,
+        recipient: str | None = None,
+        integrator_fee_bps: int | None = None,
+        payee_shares_bps: Sequence[int] | None = None,
+        options: RequestOptions | None = None,
+    ) -> Quote:
+        """Quotes a swap. Pass `amount` (what is sent) or `to_amount` (what must arrive) as a decimal string such as
+        `"0.01"`.
+
+        Assets are `"BTC"`, `("arbitrum", "USDC")`, `("ethereum", "0x…")`, or any `Asset` the SDK returned. Free, moves
+        no funds, and retried on rate limits and outages.
+
+        Orders are created for the amount sent: after a `to_amount` quote, pass `amount=quote.from_.formatted` to
+        `swaps.create`. The API may reject a `to_amount` quote with `invalid_request` when it cannot compute it in time
+        (mostly with Bitcoin as the source); quote by `amount` instead.
+
+        `payee_shares_bps` are the shares, in basis points, a split create will give its addresses (summing to 10,000,
+        each at least 100): the quote then states `payees.expected`, `to` split by them, and `minimum_usd` the split's
+        minimum. `quote.payees.max_count` says how many addresses the route may pay, and `quote.delivery` the payout
+        delays it offers. A split the route refuses raises WagyuApiError (see its `max_payees`).
+
+        Raises WagyuTokenError when `from_` or `to` names no token on its chain, or several.
+
+        Example:
+            quote = wagyu.swaps.quote("BTC", "XMR", amount="0.01")
+            if quote.below_minimum:
+                print(f"the minimum is ${quote.minimum_usd}")
+            elif quote.to is not None:
+                print(quote.to.formatted, "XMR")
+        """
+        if (amount is None) == (to_amount is None):
+            raise TypeError("pass exactly one of amount (what is sent) or to_amount (what must arrive)")
+        lookup = for_other_requests(options)
+        source, target = _gather(self._resolve(from_, "from", lookup), self._resolve(to, "to", lookup))
+        amounts = (
+            {"fromAmount": to_atomic(amount, source.decimals)}
+            if amount is not None
+            else {"toAmount": to_atomic(to_amount, target.decimals, "to_amount")}
+        )
+        body: dict[str, Any] = {
+            "fromChainId": source.chain_id,
+            "fromToken": source.token,
+            "toChainId": target.chain_id,
+            "toToken": target.token,
+            **amounts,
+        }
+        if recipient is not None:
+            body["toAddress"] = recipient
+        if integrator_fee_bps is not None:
+            body["integratorFeePercent"] = bps_to_percent(integrator_fee_bps)
+        if payee_shares_bps is not None:
+            body["payeeSharesBps"] = list(payee_shares_bps)
+        reply = self._transport.exchange("quoteSwap", body=body, options=options)
+        sent = amounts.get("fromAmount")
+        return translate("quoteSwap", lambda quote: adapt.to_swap_quote(quote, source, target, sent), reply)
+
+    @overload
+    def create(
+        self,
+        from_: AssetInput,
+        to: AssetInput,
+        *,
+        amount: str | Decimal,
+        recipient: str,
+        payees: None = None,
+        refund_address: str | None = None,
+        integrator_fee_bps: int | None = None,
+        session_id: str | None = None,
+        delivery_window_seconds: int | None = None,
+        auto_delete: bool | None = None,
+        options: RequestOptions | None = None,
+    ) -> CreatedSwapOrder: ...
+
+    @overload
+    def create(
+        self,
+        from_: AssetInput,
+        to: AssetInput,
+        *,
+        amount: str | Decimal,
+        payees: Sequence[PayeeShare],
+        recipient: None = None,
+        refund_address: str | None = None,
+        integrator_fee_bps: int | None = None,
+        session_id: str | None = None,
+        delivery_window_seconds: int | None = None,
+        auto_delete: bool | None = None,
+        options: RequestOptions | None = None,
+    ) -> CreatedSwapOrder: ...
+
+    def create(
+        self,
+        from_: AssetInput,
+        to: AssetInput,
+        *,
+        amount: str | Decimal,
+        recipient: str | None = None,
+        payees: Sequence[PayeeShare] | None = None,
+        refund_address: str | None = None,
+        integrator_fee_bps: int | None = None,
+        session_id: str | None = None,
+        delivery_window_seconds: int | None = None,
+        auto_delete: bool | None = None,
+        options: RequestOptions | None = None,
+    ) -> CreatedSwapOrder:
+        """Creates a swap order. `order.deposit` says where to send the funds.
+
+        Keep `order.session_id` private: it is the only credential that can act on the order. Sent once: never
+        retried, since the API has no idempotency key and retrying after a timeout could open a second order. When it
+        fails with `outcome_unknown`, or is interrupted after it was sent, the order may exist: look for it with
+        `wagyu.orders.list(session_id=...)` before creating again.
+
+        `refund_address` is only for a source with no on-chain sender to refund: today Monero, as an address on that
+        chain. Leave it out for every other source: a refund goes back to the wallet that paid, and the API refuses
+        the field with a WagyuApiError (`invalid_request`). A Monero order created without one asks for it
+        (`next_action` is `refund_address`) before refunding.
+
+        Pass `recipient` to pay one address, or `payees` to split the output between several, each a `PayeeShare` with
+        its share in basis points (the shares sum to 10,000, each at least 100). A split is only where the quote's
+        `payees.max_count` is more than 1 (a swap paying out XMR from any source but XMR, and XMR to a token where
+        `wagyu.swaps.terms()` lists the pair and the token in `payout_options`), with at most that many distinct
+        addresses: on Monero, standard addresses or subaddresses (an integrated address can only be paid alone). A split
+        the route refuses raises (see `WagyuApiError.max_payees`). Its minimum is the source chain's divided by the
+        smallest share: quote with the same `payee_shares_bps` to see it. A split order has no coinflip bonus.
+        `delivery_window_seconds` pays the output at a random time within that window once the swap has run (one of
+        `quote.delivery.windows_seconds`; toward a token, only with a split: see
+        `SwapPayoutDelivery.split_windows_seconds`); a split order pays each address at its own time within it. The
+        windows offered do not overlap: a window pays between the next-shorter one offered and itself (the shortest
+        from 0), so choosing 1800 where `[900, 1800]` is offered pays between 15 and 30 minutes.
+
+        `auto_delete=True` deletes the order automatically about 10 minutes after it is finished, as
+        `wagyu.orders.delete` would: it leaves its session's order list, every read of it (with its session or its
+        recipient) is refused, and nothing more can be asked of it. An order still held for a check is deleted once
+        the check ends. Default False. A read with the owner session states it as `order.auto_delete`.
+
+        Raises TypeError when both or neither of `recipient` and `payees` are given; nothing was sent. Raises
+        WagyuTokenError when `from_` or `to` names no token on its chain, or several; nothing was created.
+
+        Example:
+            order = wagyu.swaps.create("BTC", "XMR", amount="0.01", recipient=monero_address)
+            deposit = order.deposit
+            print(f"Send {deposit.amount.formatted if deposit.amount else ''} BTC to {deposit.address}")
+            done = wagyu.orders.wait(order, max_wait=3600)
+        """
+        if (recipient is None) == (payees is None):
+            raise TypeError("pass exactly one of recipient (one address) or payees (a split between several)")
+        payout: dict[str, Any] = (
+            {"toAddress": recipient}
+            if recipient is not None
+            else {"payees": [{"address": payee.address, "shareBps": payee.share_bps} for payee in payees or ()]}
+        )
+        lookup = for_other_requests(options)
+        source, target = _gather(self._resolve(from_, "from", lookup), self._resolve(to, "to", lookup))
+        body: dict[str, Any] = {
+            "fromChainId": source.chain_id,
+            "fromToken": source.token,
+            "toChainId": target.chain_id,
+            "toToken": target.token,
+            "fromAmount": to_atomic(amount, source.decimals),
+            **payout,
+        }
+        if refund_address is not None:
+            body["refundAddress"] = refund_address
+        if delivery_window_seconds is not None:
+            body["delivery"] = {"windowSeconds": delivery_window_seconds}
+        if auto_delete is not None:
+            body["autoDelete"] = auto_delete
+        if session_id is not None:
+            body["sessionId"] = session_id
+        if integrator_fee_bps is not None:
+            body["integratorFeePercent"] = bps_to_percent(integrator_fee_bps)
+        reply = self._transport.exchange("createSwapOrder", body=body, options=options)
+        order = translate(
+            "createSwapOrder",
+            lambda created: adapt.to_created_swap(
+                created, refund_address, delivery_window_seconds, auto_delete is True
+            ),
+            reply,
+        )
+        self._types.set(order.id, order.type)
+        return order
+
+    def assets(self, *, options: RequestOptions | None = None) -> SwapAssets:
+        """The chains available for swaps, and the featured tokens."""
+        reply = self._transport.exchange("getSwapAssets", options=options)
+        assets = translate("getSwapAssets", adapt.to_swap_assets, reply)
+        self._tokens.remember(assets.featured)
+        return assets
+
+    def tokens(
+        self,
+        *,
+        direction: Literal["from", "to"] = "from",
+        chain: str | int | None = None,
+        q: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        options: RequestOptions | None = None,
+    ) -> Paginator[Token]:
+        """The tokens a swap can send (or, with `direction="to"`, pay out). Call `.page()` for one page, or iterate it
+        to get every match.
+
+        Example:
+            for token in wagyu.swaps.tokens(q="usdt"):
+                print(token.chain_id, token.symbol, token.token)
+        """
+        chain_id = None if chain is None else adapt.chain_id_of(chain)
+
+        def read(page: str | None) -> Page[Token]:
+            query = {"direction": direction, "chainId": chain_id, "q": q, "limit": limit, "offset": page}
+            reply = self._transport.exchange("getSwapAssetTokens", query=query, options=options)
+            tokens = translate("getSwapAssetTokens", adapt.to_token_page, reply)
+            self._tokens.remember(tokens.data)
+            return tokens
+
+        return Paginator(read, cursor)
+
+    def terms(self, *, options: RequestOptions | None = None) -> SwapTerms:
+        """The swap rules: deposit window, per-chain minimum and confirmations, the maximum integrator fee, and the
+        payout options of each pair (`payout_options`: how many addresses a split may pay, the output tokens it may
+        pay, its delays)."""
+        return translate("getSwapTerms", adapt.to_swap_terms, self._transport.exchange("getSwapTerms", options=options))
+
+    def recent(self, *, options: RequestOptions | None = None) -> list[RecentOrder]:
+        """Recently completed swaps, as a public feed shows them: no customer, and no order to open (`key` is a row
+        key, not an order id). Retried on rate limits and outages.
+
+        Raises WagyuApiError when the API refuses the read, WagyuConnectionError when no response arrives.
+
+        Example:
+            for row in wagyu.swaps.recent():
+                print(row.key, row.from_.symbol, row.to.symbol)
+        """
+        reply = self._transport.exchange("getRecentSwaps", options=options)
+        return translate("getRecentSwaps", adapt.to_recent_orders, reply)
+
+    def route_stats(self, *, options: RequestOptions | None = None) -> RouteStats:
+        """How long each swap route took over the last `window_days` days: the median seconds from the detected deposit
+        to the order's last processing step, per pair of assets. Retried on rate limits and outages.
+
+        Raises WagyuApiError when the API refuses the read, WagyuConnectionError when no response arrives.
+
+        Example:
+            stats = wagyu.swaps.route_stats()
+            route = next(each for each in stats.routes if each.median_seconds is not None)
+            quote = wagyu.swaps.quote(route.from_, route.to, amount="1")
+        """
+        reply = self._transport.exchange("getSwapRouteStats", options=options)
+        return translate("getSwapRouteStats", adapt.to_route_stats, reply)
+
+    def _resolve(self, value: AssetInput, direction: Literal["from", "to"], options: RequestOptions | None) -> Asset:
+        """The asset a request names, with its decimals."""
+        if isinstance(value, str):
+            coin = adapt.coin_by_symbol(value)
+            if coin is None:
+                raise TypeError(
+                    f'"{value}" is not a coin the SDK knows by symbol: name its chain, as in ("ethereum", "{value}")'
+                )
+            return coin
+        if isinstance(value, Asset):
+            return self._lookup(value.chain_id, value.token, direction, options)
+        if isinstance(value, tuple) and len(value) == 2:
+            chain, token = value
+            chain_id = adapt.chain_id_of(chain)
+            coin = adapt.native_asset(chain_id)
+            if coin is not None and (coin.symbol.upper() == token.upper() or adapt.same_token(coin.token, token)):
+                return coin
+            return self._lookup(chain_id, token, direction, options)
+        raise TypeError(f'{direction} must be a coin symbol ("BTC"), (chain, token), or an asset the SDK returned')
+
+    def _lookup(
+        self, chain_id: int, token: str, direction: Literal["from", "to"], options: RequestOptions | None
+    ) -> Asset:
+        """A token by address or symbol, from the cache or looked up through the API."""
+        known = self._tokens.known(chain_id, token)
+        if known is not None:
+            return known
+        page = self.tokens(direction=direction, chain=chain_id, q=token, limit=50, options=options).page()
+        on_chain = [each for each in page.data if each.chain_id == chain_id]
+        for each in on_chain:
+            if adapt.same_token(each.token, token):
+                return Asset(chain_id=chain_id, token=each.token, symbol=each.symbol, decimals=each.decimals)
+        # Prefer the exact spelling of a symbol: impostor tokens often copy it in another case ("Usdt").
+        exact = [each for each in on_chain if each.symbol == token]
+        matches = exact or [each for each in on_chain if each.symbol.upper() == token.upper()]
+        unique = list({each.token: each for each in matches}.values())
+        if len(unique) == 1:
+            found = unique[0]
+            return Asset(chain_id=chain_id, token=found.token, symbol=found.symbol, decimals=found.decimals)
+        if unique:
+            addresses = ", ".join(each.token for each in unique)
+            raise WagyuTokenError(
+                f'"{token}" names {len(unique)} tokens on chain {chain_id} ({addresses}): pass the address',
+                reason="ambiguous",
+                chain_id=chain_id,
+                query=token,
+                direction=direction,
+                candidates=tuple(unique),
+            )
+        verb = "send" if direction == "from" else "pay out"
+        raise WagyuTokenError(
+            f'no token "{token}" on chain {chain_id} that a swap can {verb}: search with wagyu.swaps.tokens(q=...)',
+            reason="not_found",
+            chain_id=chain_id,
+            query=token,
+            direction=direction,
+            candidates=(),
+        )
+
+
+class Bridges:
+    """The native bridge: a coin to its wrapped token and back."""
+
+    def __init__(self, transport: Transport, types: OrderTypes) -> None:
+        self._transport = transport
+        self._types = types
+
+    def quote(
+        self,
+        *,
+        asset: str,
+        direction: Literal["deposit", "withdraw"],
+        amount: str | Decimal,
+        sender_address: str | None = None,
+        options: RequestOptions | None = None,
+    ) -> Quote:
+        """Quotes a bridge amount, given as a decimal string such as `"10"`.
+
+        For a withdrawal, pass `sender_address`, the address that will send the wrapped token: the quote then applies
+        that address's fee, including a market maker's waiver, which holds only when this one address sends all of the
+        withdrawal's tokens. Raises TypeError for an asset key this SDK version does not know.
+
+        Example:
+            quote = wagyu.bridges.quote(asset="xmr", direction="withdraw", amount="10", sender_address=sender)
+            if quote.below_minimum or quote.to is None:
+                print("below the minimum of", quote.minimum.formatted if quote.minimum else "?")
+            else:
+                print(quote.to.formatted, quote.to.asset.symbol, "after", quote.fee_bps, "bps")
+        """
+        key = adapt.bridge_asset_key(asset)
+        assets = adapt.bridge_assets(key)
+        if assets is None:
+            raise TypeError(f'the SDK does not know the decimals of bridge asset "{key}"')
+        query = {
+            "asset": key,
+            "direction": direction,
+            "amount": to_atomic(amount, assets[0].decimals),
+            "senderAddress": sender_address,
+        }
+        reply = self._transport.exchange("quoteBridge", query=query, options=options)
+        return translate("quoteBridge", adapt.to_bridge_quote, reply)
+
+    def create(
+        self,
+        *,
+        asset: str,
+        direction: Literal["deposit", "withdraw"],
+        recipient: str,
+        refund_address: str | None = None,
+        sender_address: str | None = None,
+        session_id: str | None = None,
+        options: RequestOptions | None = None,
+    ) -> CreatedBridgeOrder:
+        """Creates a bridge order. Sent once: never retried, like `swaps.create`; when it fails with `outcome_unknown`,
+        or is interrupted after it was sent, the order may exist: look for it with `wagyu.orders.list(session_id=...)`
+        before creating again.
+
+        Send funds to `order.deposit.address`; for a withdrawal it can be empty right after creation, so use
+        `wagyu.orders.deposit(order)` to wait for it.
+
+        `refund_address` is for deposits only: an address on the coin's chain, so a refund does not wait for one. A
+        withdrawal is refunded to the Hyperliquid address that sent the wrapped token, and the API refuses the field
+        there.
+
+        Fees follow the address the wrapped tokens actually come from, verified on-chain; `sender_address` is only a
+        hint. A market maker's fee waiver applies only when a single address sends all of a withdrawal's tokens; tokens
+        from several senders pay the standard fee. Check the fee first with `quote` and the same `sender_address`.
+        """
+        if direction == "deposit" and sender_address is not None:
+            raise TypeError("sender_address applies to a withdrawal only")
+        body: dict[str, Any] = {"asset": adapt.bridge_asset_key(asset), "direction": direction, "toAddress": recipient}
+        if refund_address is not None:
+            body["refundAddress"] = refund_address
+        if session_id is not None:
+            body["sessionId"] = session_id
+        if sender_address is not None:
+            body["senderAddress"] = sender_address
+        reply = self._transport.exchange("createBridgeOrder", body=body, options=options)
+        order = translate("createBridgeOrder", lambda created: adapt.to_created_bridge(created, refund_address), reply)
+        self._types.set(order.id, order.type)
+        return order
+
+    def assets(self, *, options: RequestOptions | None = None) -> list[BridgeAsset]:
+        """The bridge's assets: each coin, its wrapped token, and the fees and minimums in each direction.
+
+        Lists only the assets this SDK version knows."""
+        reply = self._transport.exchange("getBridgeTerms", options=options)
+        return translate("getBridgeTerms", adapt.to_bridge_assets, reply)
+
+    def recent(self, *, options: RequestOptions | None = None) -> list[RecentOrder]:
+        """Recently completed bridge orders, as a public feed shows them: no customer, and no order to open (`key` is a
+        row key, not an order id). Retried on rate limits and outages.
+
+        Raises WagyuApiError when the API refuses the read, WagyuConnectionError when no response arrives.
+
+        Example:
+            for row in wagyu.bridges.recent():
+                print(row.key, row.from_.symbol, "→", row.to.symbol)
+        """
+        reply = self._transport.exchange("getRecentBridgeOrders", options=options)
+        return translate("getRecentBridgeOrders", adapt.to_recent_orders, reply)
+
+
+_READS = {"swap": "getSwapOrder", "bridge": "getBridgeOrder", "coinflip": "getCoinflipOrder"}
+
+
+def _is_payee_read(order: AnyOrder) -> bool:
+    """Whether an order was read as one of the payees of an order split between addresses: its one payee states no
+    share, which a payee's own read never shows."""
+    return len(order.payees) == 1 and order.payees[0].share_bps is None
+
+
+def _type_from_id(order_id: str) -> str:
+    """The product of an order id, from its prefix."""
+    if order_id.startswith("cf_"):
+        return "coinflip"
+    if order_id.startswith(("dep_", "wd_")):
+        return "bridge"
+    return "swap"
+
+
+class Orders:
+    """Orders of every product: read, follow and act on them.
+
+    Pass the order returned by `create` (it carries its `session_id`), or an order id with `session_id=...` (the
+    owner) or `recipient=...` (read-only).
+    """
+
+    def __init__(self, transport: Transport, types: OrderTypes) -> None:
+        self._transport = transport
+        self._types = types
+
+    def get(
+        self,
+        order: OrderRef,
+        *,
+        session_id: str | None = None,
+        recipient: str | None = None,
+        options: RequestOptions | None = None,
+    ) -> AnyOrder:
+        """Reads an order of any product."""
+        order_id, session, query = order_access(order, session_id, recipient)
+        learned = self._types.get(order_id)
+
+        def read(kind: str) -> AnyOrder:
+            operation = _READS[kind]
+            reply = self._transport.exchange(
+                operation, path={"id": order_id}, query=dict(query), session_id=session, options=options
+            )
+            return translate(operation, adapt.to_order, reply)
+
+        try:
+            result = read(learned or _type_from_id(order_id))
+        except WagyuApiError as error:
+            # An id without a prefix is a swap or an older bridge order.
+            if learned is not None or _type_from_id(order_id) != "swap" or error.code != "not_found":
+                raise
+            result = read("bridge")
+        self._types.set(order_id, result.type)
+        return result
+
+    def watch(
+        self,
+        order: OrderRef,
+        *,
+        session_id: str | None = None,
+        recipient: str | None = None,
+        interval: float | None = None,
+        max_wait: float | None = None,
+        options: RequestOptions | None = None,
+    ) -> Iterator[AnyOrder]:
+        """Follows an order, yielding it whenever what the customer sees changes (its status, stage, next action,
+        notice, deposit address or the amount that arrived, the expected payout, the refund, the failure reason, the
+        rewards' status, a payee's payment or new address, or the delivery time), until it is final or `max_wait`
+        seconds have passed.
+
+        Polls every `interval` seconds: at least 30 (the API's polling rule), which is also the default. A network
+        failure, rate limit or outage does not end the watch: it tries again on the next tick (or after `Retry-After`,
+        when longer) until the deadline. Without `max_wait`, an unpaid order is followed indefinitely: `expired` and
+        `failed` are not final, and an order in a state this SDK version does not know reads as `processing`.
+
+        Example:
+            for each in wagyu.orders.watch(order):
+                print(each.status, each.stage, each.next_action)
+        """
+        every = poll_interval(interval)
+        deadline = None if max_wait is None else time.monotonic() + max_wait
+        previous: str | None = None
+        while True:
+            wait = every
+            try:
+                current = self.get(order, session_id=session_id, recipient=recipient, options=options)
+            except WagyuError as error:
+                if not is_transient(error):
+                    raise
+                wait = transient_wait(error, every)
+                # At the deadline, a watch that never read the order has nothing to show but the error.
+                if deadline is not None and time.monotonic() + wait > deadline and previous is None:
+                    raise
+            else:
+                state = visible_state(current)
+                if state != previous:
+                    previous = state
+                    yield current
+                if current.final:
+                    return
+            if deadline is not None and time.monotonic() + wait > deadline:
+                return
+            _sleep(wait)
+
+    def wait(
+        self,
+        order: OrderRef,
+        *,
+        session_id: str | None = None,
+        recipient: str | None = None,
+        interval: float | None = None,
+        max_wait: float | None = None,
+        on_update: Callable[[AnyOrder], object] | None = None,
+        options: RequestOptions | None = None,
+    ) -> AnyOrder:
+        """Follows an order until it is final (`completed` or `refunded`) and returns it. `on_update` gets each change.
+
+        With `max_wait` (seconds), returns the latest read once that time has passed, so check `final`. Without it, an
+        unpaid order is followed indefinitely, since `expired` and `failed` are not final.
+
+        Example:
+            done = wagyu.orders.wait(order, max_wait=3600, on_update=lambda each: print(each.stage))
+            if not done.final:
+                print(f"still {done.status} after an hour")
+        """
+        last: AnyOrder | None = None
+        for each in self.watch(
+            order, session_id=session_id, recipient=recipient, interval=interval, max_wait=max_wait, options=options
+        ):
+            last = each
+            if on_update is not None:
+                on_update(each)
+        if last is None:
+            raise WagyuError("unreachable: the watch ended without reading the order")
+        return last
+
+    def deposit(
+        self,
+        order: OrderRef,
+        *,
+        session_id: str | None = None,
+        recipient: str | None = None,
+        interval: float | None = None,
+        max_wait: float | None = None,
+        options: RequestOptions | None = None,
+    ) -> ReadyDeposit:
+        """The order's deposit instructions, once the deposit address is ready (right after a bridge withdrawal is
+        created, it can still be empty). Polls every 30 s.
+
+        Raises WagyuDepositAddressError with `order_ended` when the order ends or expires first (never send to it), or
+        `max_wait` when `max_wait` seconds pass before the address is ready. Raises WagyuError (the base class, with
+        `operation` None) on a payee's own read of an order split between addresses (`recipient=` one of its payees): it
+        never shows the deposit, which is the payer's.
+
+        Example:
+            order = wagyu.bridges.create(asset="xmr", direction="withdraw", recipient=monero_address)
+            deposit = wagyu.orders.deposit(order)
+            # send the wrapped token to deposit.address, from one address
+        """
+        last: AnyOrder | None = None
+        _, owner, _ = order_access(order, session_id, recipient)
+        # A watch yields every change of the deposit address and the status, which is all this needs to see.
+        for current in self.watch(
+            order, session_id=session_id, recipient=recipient, interval=interval, max_wait=max_wait, options=options
+        ):
+            last = current
+            # The status first: an order that ended can still show its old address, and nothing sent to it is credited.
+            if current.final or current.status in ("failed", "expired"):
+                raise WagyuDepositAddressError(
+                    f"{current.id} is {current.status}: do not send to its deposit address",
+                    reason="order_ended",
+                    order=current,
+                )
+            if current.deposit.address is not None:
+                return ReadyDeposit(**dict(current.deposit))
+            if owner is None and _is_payee_read(current):
+                raise WagyuError(
+                    f"{current.id} is read as one of its payees: only the payer's session shows its deposit"
+                )
+        order_id = order if isinstance(order, str) else order.id
+        raise WagyuDepositAddressError(
+            f"the deposit address of {order_id} was not ready within {max_wait} s", reason="max_wait", order=last
+        )
+
+    def list(
+        self,
+        *,
+        session_id: str,
+        cursor: str | None = None,
+        limit: int | None = None,
+        options: RequestOptions | None = None,
+    ) -> Paginator[OrderSummary]:
+        """The orders a session owns, most recent first. Call `.page()` for one page, or iterate it for every order.
+        Orders of a product this SDK version does not know are left out.
+
+        Example:
+            for each in wagyu.orders.list(session_id=session_id):
+                print(each.id, each.status)
+        """
+
+        def read(page: str | None) -> Page[OrderSummary]:
+            offset = int(page) if page else 0
+            reply = self._transport.exchange(
+                "listSessionOrders", query={"limit": limit, "offset": offset}, session_id=session_id, options=options
+            )
+            return translate("listSessionOrders", lambda body: adapt.to_order_page(body, offset, limit), reply)
+
+        return Paginator(read, cursor)
+
+    def fills(
+        self,
+        order: OrderRef,
+        *,
+        session_id: str | None = None,
+        recipient: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        options: RequestOptions | None = None,
+    ) -> Paginator[Fill]:
+        """A swap's trades on its venue, newest first. Call `.page()` for one page, or iterate it for every trade."""
+        order_id, session, query = order_access(order, session_id, recipient)
+
+        def read(page: str | None) -> Page[Fill]:
+            reply = self._transport.exchange(
+                "getSwapFills",
+                path={"id": order_id},
+                query={"before": page, "limit": limit, **query},
+                session_id=session,
+                options=options,
+            )
+            return translate("getSwapFills", adapt.to_fill_page, reply)
+
+        return Paginator(read, cursor)
+
+    def set_refund_address(
+        self, order: OrderRef, address: str, *, session_id: str | None = None, options: RequestOptions | None = None
+    ) -> AnyOrder:
+        """Sets the refund address when the order asks for one (`next_action == "refund_address"`): an address on
+        `order.refund_recovery.chain_id`, the chain the refund is paid on. Returns the updated order.
+
+        The address is saved first, then the order is read back (retried like any read). If only that read fails, this
+        raises a WagyuReadBackError (not a connection or API error, so code that retries those does not send the
+        address again) whose message says the address was saved; read the order later with `get`.
+        An interrupt (`KeyboardInterrupt`) passes through as usual.
+
+        That error covers the read-back only. When the write itself gets no definitive answer (a timeout, a connection
+        error, a 5xx), it may still have been applied: before sending it again, read the order with `get` and check
+        `next_action` and `refund_recovery`.
+
+        Example:
+            if order.next_action == "refund_address" and order.refund_recovery:
+                updated = wagyu.orders.set_refund_address(order, refund_address)
+                print(updated.next_action, updated.refund_recovery.phase if updated.refund_recovery else None)
+        """
+        order_id, session = owner_session(order, session_id)
+        self._transport.send(
+            "submitRefundAddress",
+            path={"id": order_id},
+            body={"refundAddress": address},
+            session_id=session,
+            options=options,
+        )
+        return self._read_back(
+            order_id, session, "submitRefundAddress", f"the refund address of {order_id} was saved", options
+        )
+
+    def set_payout_address(
+        self,
+        order: OrderRef,
+        address: str,
+        *,
+        position: int | None = None,
+        session_id: str | None = None,
+        options: RequestOptions | None = None,
+    ) -> AnyOrder:
+        """Sets a new payout address when the order asks for one (`next_action == "payout_address"`).
+
+        On an order split between addresses, the new address replaces the one at `payout_address_position`: pass that
+        position as `position` so a stale read is refused (`conflict`) rather than applied. Without it, the API replaces
+        the address the order waits on. The new address must not repeat another payee's, nor be an integrated Monero
+        address (`invalid_request`).
+
+        Returns the updated order. Like `set_refund_address`, if only the read-back fails, raises a WagyuReadBackError
+        that says the address was saved. When the write itself gets no answer, it may still have been applied: read the
+        order with `get` and check `next_action` before sending it again.
+
+        Example:
+            current = wagyu.orders.get(order)
+            if current.next_action == "payout_address":
+                wagyu.orders.set_payout_address(order, new_address, position=current.payout_address_position)
+        """
+        order_id, session = owner_session(order, session_id)
+        body: dict[str, Any] = {"payoutAddress": address}
+        if position is not None:
+            body["position"] = position
+        self._transport.send(
+            "submitPayoutAddress",
+            path={"id": order_id},
+            body=body,
+            session_id=session,
+            options=options,
+        )
+        return self._read_back(
+            order_id, session, "submitPayoutAddress", f"the payout address of {order_id} was saved", options
+        )
+
+    def continue_with_deposit(
+        self, order: OrderRef, *, session_id: str | None = None, options: RequestOptions | None = None
+    ) -> AnyOrder:
+        """Continues the order with the amount that arrived, when it is less than expected: only for
+        `notice.type == "below_expected"` (never for an `unknown` notice). `order.swap.to` shows what that amount buys.
+        Returns the updated order.
+
+        Like `set_refund_address`, if only the read-back fails, raises a WagyuReadBackError that says the order
+        continues: do not call it again. Sent once: never retried. When it fails with `outcome_unknown`, or is
+        interrupted after it was sent, it may still have been applied: read the order with `get` and check `notice`
+        before calling it again.
+        """
+        order_id, session = owner_session(order, session_id)
+        self._transport.send("continueOnArrivedDeposit", path={"id": order_id}, session_id=session, options=options)
+        return self._read_back(
+            order_id,
+            session,
+            "continueOnArrivedDeposit",
+            f"{order_id} continues with the amount that arrived",
+            options,
+        )
+
+    def _read_back(
+        self, order_id: str, session: str, write: str, done: str, options: RequestOptions | None
+    ) -> AnyOrder:
+        """Reads an order back after `write` succeeded, without the call's own `headers` and `integrator_key`. A failure
+        becomes a WagyuReadBackError that names the write and says it was applied (`done`), chained to the read's error:
+        it is not transient, so nothing resends the write. An interrupt (`KeyboardInterrupt`, a BaseException) passes
+        through unchanged."""
+        try:
+            return self.get(order_id, session_id=session, options=for_other_requests(options))
+        except Exception as error:
+            reason = f"{error.short_message} ({error.code})" if isinstance(error, WagyuApiError) else str(error)
+            raise WagyuReadBackError(
+                f"{done}, but the order could not be read back: {reason}",
+                operation=write,
+                request_id=error.request_id if isinstance(error, WagyuError) else None,
+            ) from error
+
+    def review(
+        self,
+        order: OrderRef,
+        *,
+        session_id: str | None = None,
+        recipient: str | None = None,
+        options: RequestOptions | None = None,
+    ) -> OrderReview | None:
+        """The customer's review of the order, or None when it has none. Pass the order, or its id with `session_id` or
+        `recipient`. Retried on rate limits and outages.
+
+        Raises WagyuApiError when the API refuses the read, as for an order the proof does not open.
+
+        Example:
+            review = wagyu.orders.review(order)
+            if review is not None:
+                print(review.speed, review.rate, review.experience, review.comment)
+        """
+        order_id, session, query = order_access(order, session_id, recipient)
+        reply = self._transport.exchange(
+            "getOrderReview", path={"id": order_id}, query=query, session_id=session, options=options
+        )
+        return translate("getOrderReview", adapt.to_order_review, reply)
+
+    def set_review(
+        self,
+        order: OrderRef,
+        *,
+        speed: int,
+        rate: int,
+        experience: int,
+        comment: str | None = None,
+        session_id: str | None = None,
+        options: RequestOptions | None = None,
+    ) -> None:
+        """Submits the customer's review of a completed order: each rating an integer from 1 (worst) to 5 (best), and
+        an optional comment of at most 500 characters. Needs the owner session. Retried on rate limits and outages.
+        An order takes one review: when it already has this same review (a retry whose first attempt was saved), the
+        call succeeds.
+
+        Raises WagyuApiError when the API refuses the review: `invalid_request` for a rating that is not an integer from
+        1 to 5, or a comment over 500 characters; `conflict` when the order already has a different review.
+
+        Example:
+            wagyu.orders.set_review(order, speed=5, rate=4, experience=5, comment="Fast.")
+        """
+        order_id, session = owner_session(order, session_id)
+        body: dict[str, Any] = {"ratingSpeed": speed, "ratingRate": rate, "ratingExperience": experience}
+        if comment is not None:
+            body["comment"] = comment
+        try:
+            self._transport.send(
+                "submitOrderReview", path={"id": order_id}, body=body, session_id=session, options=options
+            )
+        except WagyuApiError as error:
+            if error.code != "conflict":
+                raise
+            stored = self.review(order_id, session_id=session, options=for_other_requests(options))
+            if stored is None or (stored.speed, stored.rate, stored.experience, stored.comment) != (
+                speed,
+                rate,
+                experience,
+                comment,
+            ):
+                raise
+
+    def delete(self, order: OrderRef, *, session_id: str | None = None, options: RequestOptions | None = None) -> None:
+        """Deletes a finished order: its customer can no longer list, read or act on it. It leaves its session's order
+        list and later reads of it, with its session or its recipient, are refused (`auto_delete` on
+        `wagyu.swaps.create` does the same on its own about 10 minutes after a swap is finished). Sent once: never
+        retried; when it fails with `outcome_unknown`, or is interrupted after it was sent, read the
+        order with `get` to see whether it is gone."""
+        order_id, session = owner_session(order, session_id)
+        self._transport.send("deleteOrder", path={"id": order_id}, body={}, session_id=session, options=options)
+        self._types.delete(order_id)
+
+
+class Points:
+    """Wagyu points: what an address has earned, and the leaderboard."""
+
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+
+    def get(self, address: str, *, options: RequestOptions | None = None) -> PointsBalance:
+        """The points an address has earned, its rank, and the volume behind them. Public: no session needed. Retried
+        on rate limits and outages.
+
+        Example:
+            balance = wagyu.points.get(address)
+            print(balance.total, "points, rank", balance.rank)
+        """
+        reply = self._transport.exchange("getPoints", path={"address": address}, options=options)
+        return translate("getPoints", adapt.to_points_balance, reply)
+
+    def leaderboard(self, *, limit: int | None = None, options: RequestOptions | None = None) -> list[LeaderboardEntry]:
+        """The addresses with the most points, first place first: `limit` rows, from 1 to 200 (the API's default is
+        25). Public: no session needed. Retried on rate limits and outages.
+
+        Raises WagyuApiError with `invalid_request` when `limit` is out of range.
+
+        Example:
+            for entry in wagyu.points.leaderboard(limit=10):
+                print(entry.rank, entry.total)
+        """
+        reply = self._transport.exchange("getPointsLeaderboard", query={"limit": limit}, options=options)
+        return translate("getPointsLeaderboard", adapt.to_leaderboard, reply)
+
+
+class Stats:
+    """Protocol statistics."""
+
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+
+    def daily(self, *, days: int | None = None, options: RequestOptions | None = None) -> DailyStats:
+        """Order counts and volume per UTC day over the last `days` days, from 1 to 365 (the API's default is 14), with
+        the last 24 hours and the totals since the start. Public. Retried on rate limits and outages.
+
+        Raises WagyuApiError with `invalid_request` when `days` is out of range.
+
+        Example:
+            stats = wagyu.stats.daily(days=7)
+            print(f"${stats.last_24h.volume_usd} in the last 24 h", [day.orders for day in stats.days])
+        """
+        query = {"days": days, "includeMetadata": True}
+        reply = self._transport.exchange("getProtocolStats", query=query, options=options)
+        return translate("getProtocolStats", adapt.to_daily_stats, reply)
+
+
+class Raw:
+    """Direct access to the API's JSON, without the SDK's model: for an operation the model does not cover yet. Prefer
+    the typed methods (`wagyu.swaps`, `wagyu.orders`...), which return the model and keep working when the wire format
+    changes."""
+
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+
+    def request(
+        self,
+        operation: OperationId,
+        *,
+        path: Mapping[str, str] | None = None,
+        query: Mapping[str, object] | None = None,
+        body: object = None,
+        session_id: str | None = None,
+        options: RequestOptions | None = None,
+    ) -> Any:
+        """Sends any operation by its `operationId`, with the client's retries, timeouts and errors, and returns its
+        JSON as sent.
+
+        The result is `Any` on purpose: the wire format is not part of this SDK's versioned surface and can change in
+        any release, so check the fields you read (or use the SDK's model, which is versioned). A write the SDK does not
+        know to be safe to resend is sent once; when it fails with `outcome_unknown`, or is interrupted after it was
+        sent, it may have taken effect.
+
+        Example:
+            terms = wagyu.raw.request("getSwapTerms")
+        """
+        return self._transport.send(
+            operation, path=path, query=query, body=body, session_id=session_id, options=options
+        )
+
+
+class Wagyu:
+    """A client of the Wagyu API.
+
+    Example:
+        with Wagyu() as wagyu:
+            quote = wagyu.swaps.quote("BTC", "XMR", amount="0.01")
+            order = wagyu.swaps.create("BTC", "XMR", amount="0.01", recipient=monero_address)
+            done = wagyu.orders.wait(order)
+    """
+
+    swaps: Swaps
+    """Cross-chain swaps: list assets, quote, create."""
+    bridges: Bridges
+    """The native bridge: a coin to its wrapped token and back."""
+    orders: Orders
+    """Orders of every product: read, follow and act on them."""
+    points: Points
+    """Wagyu points: what an address has earned, and the leaderboard."""
+    stats: Stats
+    """Protocol statistics."""
+    raw: Raw
+    """The API's raw JSON responses, without the SDK's model."""
+
+    def __init__(
+        self,
+        *,
+        integrator_key: str | None = None,
+        base_url: str | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        log_level: LogLevel | None = None,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        """
+        Args:
+            integrator_key: Sent as `x-integrator-key`. Defaults to the `WAGYU_INTEGRATOR_KEY` environment variable.
+                Optional: quoting, creating and tracking orders all work without it. The key attributes orders to your
+                integration and collects your integrator fee. Keep a confidential key on a server.
+            base_url: API origin. Defaults to `WAGYU_BASE_URL`, then the public API.
+            timeout: httpx's timeout, in seconds: how long each phase of an attempt may take (connecting, writing the
+                request, each read of the response, getting a pooled connection), not a deadline for the whole
+                attempt. Defaults to 30 on the SDK's own httpx client; an `http_client` you pass keeps its own timeout
+                unless you pass this.
+            max_retries: How many times a safe call is retried (default 2): reads, quotes and address updates, never
+                an order creation, a bet, `continue_with_deposit` or `delete`.
+            log_level: How much this client logs to the `wagyu_sdk` logger. Defaults to `WAGYU_LOG`, which works the
+                same way; without either, the logging configuration decides. It applies to this client only and
+                never changes the logger's level. When logging is not configured at all, the client writes its records
+                to stderr itself, so the level shows up; it adds no handler to the logger. Logs name the route, never
+                the URL, a key, a session id or an address. (httpx's own `httpx` logger prints full URLs at INFO: keep
+                it at WARNING if your logs are shared.)
+            http_client: An httpx client of your own (proxies, transports, tests). You close it; otherwise the
+                client closes its own with `close()` or `with`.
+        """
+        self._init: dict[str, Any] = {
+            "integrator_key": integrator_key,
+            "base_url": base_url,
+            "timeout": timeout,
+            "max_retries": max_retries,
+            "log_level": log_level,
+        }
+        resolved = settings(
+            base_url=base_url,
+            integrator_key=integrator_key,
+            timeout=timeout,
+            max_retries=max_retries,
+            log_level=log_level,
+        )
+        self._transport = Transport(resolved, http_client)
+        types = OrderTypes()
+        self.swaps = Swaps(self._transport, adapt.TokenCache(), types)
+        self.bridges = Bridges(self._transport, types)
+        self.orders = Orders(self._transport, types)
+        self.points = Points(self._transport)
+        self.stats = Stats(self._transport)
+        self.raw = Raw(self._transport)
+
+    def with_options(
+        self,
+        *,
+        integrator_key: str | None = None,
+        base_url: str | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        log_level: LogLevel | None = None,
+        http_client: httpx.Client | None = None,
+    ) -> Wagyu:
+        """Returns a new client with the given settings changed and the others kept. It takes every option the
+        constructor takes. Without `http_client`, it shares this client's connections: closing the new client leaves
+        them open, and closing this one closes them for both.
+
+        Example:
+            quick = wagyu.with_options(timeout=5, max_retries=0)
+        """
+        changes = {
+            "integrator_key": integrator_key,
+            "base_url": base_url,
+            "timeout": timeout,
+            "max_retries": max_retries,
+            "log_level": log_level,
+        }
+        merged = {**self._init, **{name: value for name, value in changes.items() if value is not None}}
+        return Wagyu(**merged, http_client=self._transport.http if http_client is None else http_client)
+
+    def notice(self, *, options: RequestOptions | None = None) -> SiteNotice | None:
+        """The site-wide notice to display in an interface (`info`, `warning` or `outage`), or None."""
+        reply = self._transport.exchange("getSiteNotice", options=options)
+        return translate("getSiteNotice", adapt.to_site_notice, reply)
+
+    def close(self) -> None:
+        """Closes the client's connections (not those of an `http_client` you passed)."""
+        self._transport.close()
+
+    def __enter__(self) -> Wagyu:
+        return self
+
+    def __exit__(
+        self, kind: type[BaseException] | None, error: BaseException | None, traceback: TracebackType | None
+    ) -> None:
+        self.close()

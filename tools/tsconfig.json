@@ -1,0 +1,10 @@
+{
+  "extends": "../packages/sdk/tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    // Node's types, from the SDK package's devDependencies.
+    "typeRoots": ["../packages/sdk/node_modules/@types"],
+    "isolatedDeclarations": false
+  },
+  "include": ["codegen/fixtures.ts", "public-surface.ts", "docs-snippets.ts", "docs-sync.ts"]
+}

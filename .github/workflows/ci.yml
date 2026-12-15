@@ -1,0 +1,122 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typescript:
+    name: TypeScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        # actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up pnpm
+        # pnpm/action-setup@v6.1.1 (version from package.json "packageManager")
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - name: Set up Node
+        # actions/setup-node@v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Set up uv
+        # astral-sh/setup-uv@v10.4.1 (docs:check type-checks the Python blocks of the docs)
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+        with:
+          python-version: "3.13"
+      - run: pnpm install --frozen-lockfile
+      - name: Types match the OpenAPI spec and sdk-tables.json
+        run: |
+          pnpm generate
+          git diff --exit-code -- packages ||
+            { echo "::error::openapi.json, asyncapi.json or sdk-tables.json changed: run 'pnpm generate' and commit the result."; exit 1; }
+      # Biome, TypeScript 7, Vitest, tsdown (which also runs publint and arethetypeswrong), then the public surface check.
+      - run: pnpm check
+
+  node:
+    # Every maintained Node line, not only the one used for development (24).
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        node: [22, 26]
+    steps:
+      - name: Check out the repository
+        # actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up pnpm
+        # pnpm/action-setup@v6.1.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - name: Set up Node
+        # actions/setup-node@v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  python:
+    name: Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - name: Check out the repository
+        # actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up uv
+        # astral-sh/setup-uv@v10.4.1
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Models match the OpenAPI spec and sdk-tables.json, and the sync client the async one
+        run: |
+          uv run python scripts/generate.py
+          git diff --exit-code -- src tests/wire_models.py ||
+            { echo "::error::openapi.json or sdk-tables.json changed: run 'uv run python scripts/generate.py' in python/ and commit."; exit 1; }
+          uv run python scripts/unasync.py --check
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest
+      - name: Build and check the distributions
+        run: |
+          uv build
+          uvx --from twine==6.1.0 twine check --strict dist/*
+
+  python-versions:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.14"]
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - name: Check out the repository
+        # actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up uv
+        # astral-sh/setup-uv@v10.4.1
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv run --isolated --with pytest --with pytest-asyncio --with-editable . pytest
