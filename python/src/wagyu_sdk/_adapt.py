@@ -8,8 +8,10 @@ Rules every conversion follows, as in adapt.ts:
   `Literal`s stay strict: no value they don't list ever reaches them.
 - A missing value reads as None where TypeScript's `??` gives null: `is None` checks, so an empty string is not a
   missing value.
-- An amount is formatted only with decimals that are an integer from 0 to 255; a 1.1 field whose decimals or amount
-  cannot be read is None on its own and never fails the read.
+- An amount is formatted only with decimals that are an integer from 0 to 255, and an amount in an order's output asset
+  (expected, quoted, received or paid out, without a `deliveredToken`) only with output decimals from 0 to 36, as the
+  contract's `TokenDecimals`; a 1.1 field whose decimals or amount cannot be read is None on its own and never fails
+  the read.
 """
 
 from __future__ import annotations
@@ -207,11 +209,13 @@ def known_bridge_key(asset: Any) -> str | None:
     return key if key in BRIDGE_NATIVE else None
 
 
-def _bridge_key(asset: Any) -> Any:
+def _bridge_key(asset: Any) -> str:
     """A bridge order's asset key: lower-case when this SDK version knows it (`XMR` reads as `xmr`, as `bridges.terms`
-    and `bridges.assets` state it), otherwise as the API sent it."""
-    key = known_bridge_key(asset)
-    return asset if key is None else key
+    and `bridges.assets` state it), otherwise as the API sent it. An order that states no key as a string fails the
+    read: its `bridge.asset` is a string."""
+    if not isinstance(asset, str):
+        raise TypeError(f"the bridge order states no asset key: {json.dumps(asset)}")
+    return known_bridge_key(asset) or asset
 
 
 def bridge_assets(asset: Any, wrapped_symbol: str | None = None) -> tuple[Asset, Asset] | None:

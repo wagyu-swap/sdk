@@ -723,6 +723,19 @@ describe('creating and quoting', () => {
     expect(String(error)).toMatch(/the create answered a "bridge" order, not a swap/);
   });
 
+  it('fails a created swap whose expected output it cannot format, and still names the order it created', async () => {
+    const api = fakeApi(json({ ...createdWire('created-swap'), toTokenDecimals: 37 }));
+    const error = await new Wagyu({ fetch: api.fetch }).swaps
+      .create({ from: 'BTC', to: 'XMR', amount: '0.01', recipient: '4Arecipient' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(WagyuResponseValidationError);
+    expect(error).toMatchObject({
+      operation: 'createSwapOrder',
+      createdOrder: { id: 'SWNEW001', sessionId: '3f6e2a9c-1b7d-4e0a-9c2f-8d1e5b7a4c60' },
+    });
+    expect(String(error)).toMatch(/without readable decimals/);
+  });
+
   it('states a bridge quote’s flat and percentage fees apart, in the asset sent', async () => {
     const api = fakeApi(
       json({

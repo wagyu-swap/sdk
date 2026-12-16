@@ -669,6 +669,13 @@ describe('the rules of the model', () => {
     expect(unknown.type === 'bridge' && unknown.bridge.asset).toBe('BTC');
   });
 
+  it.each([7, null, ['xmr']])('fails an order read or a created order whose bridge key is %j', (asset) => {
+    const order = JSON.parse(JSON.stringify({ ...caseWire('orders', 'bridge-deposit-completed'), asset }));
+    expect(() => toOrder(order)).toThrow(/the bridge order states no asset key/);
+    const created = JSON.parse(JSON.stringify({ ...caseWire('created', 'created-bridge-deposit'), asset }));
+    expect(() => toCreatedBridge(created)).toThrow(/the bridge order states no asset key/);
+  });
+
   it.each([
     [0, 0],
     [36, 36],
@@ -698,6 +705,34 @@ describe('the rules of the model', () => {
       expect(read.type === 'swap' && read.swap.to?.asset.decimals).toBe(readable);
     }
   });
+
+  it.each([
+    [12, '1.288'],
+    [36, '0.000000000000000000000001288'],
+    [37, null],
+  ])(
+    'formats what a swap received in its output asset only with output decimals it reads (%j)',
+    (decimals, formatted) => {
+      const order = toOrder(
+        JSON.parse(JSON.stringify({ ...caseWire('orders', 'swap-completed-full'), toTokenDecimals: decimals })),
+      );
+      if (order.type !== 'swap') throw new Error('not a swap');
+      expect(order.swap.received?.formatted ?? null).toBe(formatted);
+      expect(order.transactions.find((each) => each.type === 'payout')?.amount?.formatted ?? null).toBe(formatted);
+      expect(order.payees.map((payee) => payee.received?.formatted ?? null)).toEqual([formatted]);
+      // A delivered token states its own decimals: they are read as any other asset's.
+      const delivered = toOrder(
+        JSON.parse(
+          JSON.stringify({
+            ...caseWire('orders', 'swap-completed-full'),
+            toTokenDecimals: decimals,
+            deliveredToken: { chainId: 0, token: 'XMR', symbol: 'XMR', decimals: 12 },
+          }),
+        ),
+      );
+      expect(delivered.type === 'swap' && delivered.swap.received?.formatted).toBe('1.288');
+    },
+  );
 
   it('lists only the bridge assets this SDK version knows', () => {
     const terms = {

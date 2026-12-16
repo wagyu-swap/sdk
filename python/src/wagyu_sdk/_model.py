@@ -41,6 +41,10 @@ class FrozenMap(Mapping[str, str]):
     def __repr__(self) -> str:
         return f"FrozenMap({self._items!r})"
 
+    def __reduce__(self) -> tuple[type[FrozenMap], tuple[dict[str, str]]]:
+        # Pickled by its items, with every protocol: `__slots__` alone pickles only from protocol 2.
+        return (FrozenMap, (self._items,))
+
     @classmethod
     def __get_pydantic_core_schema__(cls, source: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
         table = core_schema.dict_schema(core_schema.str_schema(), core_schema.str_schema())
@@ -908,8 +912,8 @@ class BridgeTerms(Model):
     from which the fees are taken. Lists every key the API states, including assets this SDK version does not know."""
     assets: tuple[BridgeAsset, ...]
     """Every bridge asset row the API lists whose key this SDK version knows, in its order, including those closed in
-    both directions: read `deposit.enabled` and `withdrawal.enabled` before offering one. `wagyu.bridges.assets()` lists
-    the open ones only."""
+    both directions: read `deposit.enabled` and `withdrawal.enabled` before offering one. Empty when the API lists none.
+    A key the API lists twice is listed twice, as stated. `wagyu.bridges.assets()` lists the open ones only."""
 
 
 class PointsBalance(Model):

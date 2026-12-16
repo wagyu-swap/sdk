@@ -828,8 +828,8 @@ export interface BridgeTerms {
   readonly minimums: Readonly<Record<string, string>>;
   /**
    * Every bridge asset row the API lists whose key this SDK version knows, in its order, including those closed in
-   * both directions: read `deposit.enabled` and `withdrawal.enabled` before offering one. A key the API lists twice is
-   * listed twice, as stated. `wagyu.bridges.assets()` lists the open ones only.
+   * both directions: read `deposit.enabled` and `withdrawal.enabled` before offering one. Empty when the API lists
+   * none. A key the API lists twice is listed twice, as stated. `wagyu.bridges.assets()` lists the open ones only.
    */
   readonly assets: readonly BridgeAsset[];
 }

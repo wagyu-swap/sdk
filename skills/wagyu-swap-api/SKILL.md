@@ -136,8 +136,9 @@ done = wagyu.orders.wait(order, max_wait=3600)
   { maxWait })` returns the Hyperliquid address to send the tokens to. The address can take a moment to be ready; the
   helper throws if the order ended or expired, or if `maxWait` passes first.
 - Bridge asset keys come from `wagyu.bridges.assets()` (today `'xmr'`), in any case. A key this SDK version doesn't
-  know throws a `TypeError`. `wagyu.bridges.terms()` also lists the closed assets, with the fee rates, flat withdrawal
-  fees and minimums per key; a bridge quote's `feeParts` states its flat and percentage fees apart.
+  know throws a `TypeError`. `wagyu.bridges.terms()` lists the API's asset rows in its order, closed ones included
+  (none when it lists none; a key it lists twice appears twice, so check every row of a key), with the fee rates, flat
+  withdrawal fees and minimums per key; a bridge quote's `feeParts` states its flat and percentage fees apart.
 - Fees follow the address the tokens actually come from. A market maker's fee waiver applies only when one address
   sends all the tokens of a withdrawal. `wagyu.bridges.quote({ ..., senderAddress })` shows that address's fee first.
 

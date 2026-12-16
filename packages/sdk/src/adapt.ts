@@ -6,8 +6,10 @@
 //   `status`. A state, notice or action this version does not know reads as documented in model.ts, never as a guess.
 // - A descriptive value this version does not know (a route leg's status, a fill's side…) reads as `null`.
 // - A field the model types `X | null` is `null` when the wire leaves it out: never `undefined`.
-// - An amount is formatted only with decimals that are an integer from 0 to 255; a 1.1 field whose decimals or amount
-//   cannot be read is `null` on its own and never fails the read.
+// - An amount is formatted only with decimals that are an integer from 0 to 255, and an amount in an order's output asset
+//   (expected, quoted, received or paid out, without a `deliveredToken`) only with output decimals from 0 to 36, as the
+//   contract's `TokenDecimals`; a 1.1 field whose decimals or amount cannot be read is `null` on its own and never fails
+//   the read.
 
 import { bridgeAssets, knownBridgeKey, nativeAsset } from './assets.ts';
 import { CHAINS, transactionUrl } from './chains.ts';
@@ -735,9 +737,11 @@ function swapOrder(order: WireSwapOrder): SwapOrder {
 
 /**
  * A bridge order's asset key: lower-case when this SDK version knows it (`XMR` reads as `xmr`, as `bridges.terms` and
- * `bridges.assets` state it), otherwise as the API sent it.
+ * `bridges.assets` state it), otherwise as the API sent it. An order that states no key as a string fails the read: its
+ * `bridge.asset` is a string.
  */
-function bridgeKeyOf(asset: string): string {
+function bridgeKeyOf(asset: unknown): string {
+  if (typeof asset !== 'string') throw new TypeError(`the bridge order states no asset key: ${JSON.stringify(asset)}`);
   return knownBridgeKey(asset) ?? asset;
 }
 

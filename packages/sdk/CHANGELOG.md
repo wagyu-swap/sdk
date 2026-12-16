@@ -20,8 +20,10 @@
     `AssetInput`: pass it to `swaps.quote`.
   - The output decimals are read once, for `toAsset` and the output amounts alike: an order or a listed order whose
     output decimals are not an integer from 0 to 36 reads `swap.to`, `swap.quotedTo` and `to` as `null`, never an amount
-    formatted with them (1.8.0 formatted 37 to 255, and failed the read past 255). A created swap that states an
-    expected output with such decimals fails with `WagyuResponseValidationError`.
+    formatted with them (1.8.0 formatted 37 to 255, and failed the read past 255). So do the amounts received in that
+    asset, when the order states no `deliveredToken`: `swap.received`, the payout transaction's `amount` and each
+    payee's `received`. A created swap that states an expected output with such decimals fails with
+    `WagyuResponseValidationError`.
   - `swaps.create` reads the response's `product`: a response that is not a swap fails with
     `WagyuResponseValidationError` (its `createdOrder` names the order), instead of being typed as a swap.
   - `wagyu.nodes.list()`: the Monero nodes the API recommends for a self-custody wallet (`GET /v2/nodes`), in order of
@@ -32,8 +34,10 @@
     `withdrawal.enabled`). `bridges.assets()` still lists the open ones only.
   - Bridge asset keys match in any case (`XMR` is `xmr`) wherever the API states one: terms, quotes and orders. A bridge
     order states a key this version knows in lower case (`bridge.asset` is `xmr` when the API answers `XMR`), so it
-    indexes `terms.minimums` and `terms.withdrawalFlatFees`; a key it does not know stays as the API sent it. A key that
-    is not a string reads as an unknown asset, as in 1.8.0.
+    indexes `terms.minimums` and `terms.withdrawalFlatFees`; a key it does not know stays as the API sent it. A listed
+    order whose key is not a string reads as an unknown asset, as in 1.8.0. An order read or a created order whose key
+    is not a string now fails with `WagyuResponseValidationError`, as in the Python SDK: 1.8.0 returned it in
+    `bridge.asset`, typed as a string.
   - `Quote.feeParts` (`{ flat, percent }`): a bridge quote's flat fee and its fee at the percentage rate, as the API
     states them, in the asset sent. `null` on a swap quote.
   - `PointsBalance.formulaLabel`: the points formula's label.

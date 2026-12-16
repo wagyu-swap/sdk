@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import pathlib
+import pickle
 import re
 from collections.abc import Callable
 from typing import Any
@@ -444,6 +445,16 @@ def test_the_bridge_terms_tables_are_read_only_and_hash_by_their_contents_whatev
     assert json.loads(first.model_dump_json(by_alias=True))["withdrawalFlatFees"] == {}
 
 
+@pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL + 1))
+def test_the_bridge_terms_survive_a_pickle_round_trip_with_every_protocol(protocol: int) -> None:
+    fees = {"depositFeeRate": 0, "withdrawalFeeRate": 0.02, "withdrawalFlat": {"xmr": 0.0005}}
+    terms = adapt.to_bridge_terms({"fees": fees, "minimums": {"xmr": 0.01}})
+    restored = pickle.loads(pickle.dumps(terms, protocol=protocol))
+    assert restored == terms
+    assert hash(restored) == hash(terms)
+    assert type(restored.minimums) is type(terms.minimums)
+
+
 def test_the_bridge_terms_skip_a_row_without_a_string_key_and_read_a_missing_flag_as_closed() -> None:
     fees = {"depositFeeRate": 0, "withdrawalFeeRate": 0.02, "withdrawalFlat": {}}
     rows = [
@@ -530,6 +541,14 @@ def test_a_bridge_order_names_a_known_key_in_lower_case_as_the_terms_do() -> Non
     assert unknown.bridge.asset == "BTC"
 
 
+@pytest.mark.parametrize("asset", [7, None, ["xmr"]])
+def test_an_order_read_or_a_created_order_whose_bridge_key_is_not_a_string_fails(asset: Any) -> None:
+    with pytest.raises(TypeError, match="the bridge order states no asset key"):
+        adapt.to_order({**_case("orders", "bridge-deposit-completed"), "asset": asset})
+    with pytest.raises(TypeError, match="the bridge order states no asset key"):
+        adapt.to_created_bridge({**_case("created", "created-bridge-deposit"), "asset": asset})
+
+
 @pytest.mark.parametrize(
     ("decimals", "readable"), [(0, 0), (36, 36), (37, None), (-1, None), (6.5, None), (True, None)]
 )
@@ -555,6 +574,25 @@ def test_output_decimals_are_read_once_for_the_reference_and_the_amounts(decimal
         created = adapt.to_created_swap(created_wire)
         assert created.swap.to is not None
         assert created.swap.to.asset.decimals == readable
+
+
+@pytest.mark.parametrize(("decimals", "formatted"), [(12, "1.288"), (36, "0.000000000000000000000001288"), (37, None)])
+def test_what_a_swap_received_in_its_output_asset_is_formatted_only_with_output_decimals_it_reads(
+    decimals: int, formatted: str | None
+) -> None:
+    current = adapt.to_order({**_case("orders", "swap-completed-full"), "toTokenDecimals": decimals})
+    assert isinstance(current, SwapOrder)
+    assert (current.swap.received.formatted if current.swap.received else None) == formatted
+    payout = next(each for each in current.transactions if each.type == "payout")
+    assert (payout.amount.formatted if payout.amount else None) == formatted
+    assert [payee.received.formatted if payee.received else None for payee in current.payees] == [formatted]
+    # A delivered token states its own decimals: they are read as any other asset's.
+    delivered_token = {"chainId": 0, "token": "XMR", "symbol": "XMR", "decimals": 12}
+    wire = {**_case("orders", "swap-completed-full"), "toTokenDecimals": decimals, "deliveredToken": delivered_token}
+    delivered = adapt.to_order(wire)
+    assert isinstance(delivered, SwapOrder)
+    assert delivered.swap.received is not None
+    assert delivered.swap.received.formatted == "1.288"
 
 
 def test_a_nested_include_or_exclude_reaches_the_bridge_terms_tables() -> None:

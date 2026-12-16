@@ -284,6 +284,15 @@ def test_a_create_whose_response_is_not_a_swap_fails_and_still_names_the_order_i
     assert (caught.value.created_order_id, caught.value.created_session_id) == (created["orderId"], "owner-session")
 
 
+def test_a_created_swap_whose_expected_output_cannot_be_formatted_fails_and_still_names_the_order(api: FakeApi) -> None:
+    created = {**wire("swap-awaiting"), "sessionId": "owner-session", "product": "swap", "toTokenDecimals": 37}
+    api.queue(respond(created))
+    with pytest.raises(WagyuResponseValidationError, match="without readable decimals") as caught:
+        Wagyu(http_client=api.client()).swaps.create("BTC", "XMR", amount="0.01", recipient="4A")
+    assert caught.value.operation == "createSwapOrder"
+    assert (caught.value.created_order_id, caught.value.created_session_id) == (created["orderId"], "owner-session")
+
+
 Write = Callable[..., Any]
 
 WRITES: list[tuple[str, Write, str, str]] = [
