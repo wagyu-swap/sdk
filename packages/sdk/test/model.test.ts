@@ -594,6 +594,33 @@ describe('the rules of the model', () => {
     expect(read?.type === 'swap' && read.swap.toAsset).toBeNull();
   });
 
+  it('states in an output asset reference only what the contract allows', () => {
+    const row = fixture.summaries.find((entry) => entry.name === 'summary-swap-no-expected-output');
+    if (!row) throw new Error('no fixture summary-swap-no-expected-output');
+    expect(toSummary({ ...row.wire, toChainId: -1 })?.toAsset).toBeNull();
+    expect(toSummary({ ...row.wire, toTokenSymbol: 'USDC', toTokenDecimals: 37 })?.toAsset).toMatchObject({
+      symbol: 'USDC',
+      decimals: null,
+    });
+  });
+
+  it('names a created swap’s output asset without its symbol and decimals, and never guesses them', () => {
+    const entry = fixture.created.find((each) => each.name === 'created-swap-no-expected-output');
+    if (entry?.type !== 'swap') throw new Error('no fixture created-swap-no-expected-output');
+    const { toTokenSymbol: _symbol, toTokenDecimals: _decimals, ...bare } = entry.wire;
+    const read: WireCreatedSwapOrder = JSON.parse(JSON.stringify(bare));
+    const created = toCreatedSwap(read);
+    expect(created.type === 'swap' && created.swap.to).toBeNull();
+    expect(created.type === 'swap' && created.swap.toAsset).toEqual({
+      chainId: 42161,
+      token: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
+      symbol: null,
+      decimals: null,
+    });
+    // An expected output it cannot format fails the read: its decimals are never guessed.
+    expect(() => toCreatedSwap({ ...read, expectedOutput: '1000000' })).toThrow(/without its asset's decimals/);
+  });
+
   it('lists only the bridge assets this SDK version knows', () => {
     const terms = {
       assets: [

@@ -45,6 +45,7 @@ from ._model import (
     Execution,
     Fee,
     Fill,
+    FrozenMap,
     LeaderboardEntry,
     Notice,
     OrderDelivery,
@@ -105,6 +106,8 @@ from ._units import format_units
 Wire = Mapping[str, Any]
 V = TypeVar("V")
 MAX_SAFE_INTEGER = 2**53 - 1
+# The most decimals the contract's `TokenDecimals` allows: an `AssetRef` states no others.
+MAX_TOKEN_DECIMALS = 36
 """The largest integer a JSON number carries exactly, as JavaScript's `Number.MAX_SAFE_INTEGER`."""
 
 STATUSES = {"awaiting_deposit", "processing", "completed", "refunded", "failed", "expired"}
@@ -289,11 +292,14 @@ def _asset(chain_id: Any, token: Any, symbol: Any, decimals: Any) -> Asset | Non
 
 def _asset_ref(chain_id: Any, token: Any, symbol: Any, decimals: Any) -> AssetRef | None:
     """The asset a response names by its chain and token, with its symbol and decimals when it states them, or None
-    without a readable chain and token. Unlike `_asset`, it needs no decimals: it describes no amount."""
-    chain, address = _integer(chain_id), _text(token)
-    if chain is None or address is None:
+    without a readable chain (a non-negative integer, as the contract's `ChainId`) and token. Decimals outside the
+    contract's `TokenDecimals` (an integer from 0 to 36) read as None. Unlike `_asset`, it needs no decimals: it
+    describes no amount."""
+    chain, address, places = _integer(chain_id), _text(token), _integer(decimals)
+    if chain is None or chain < 0 or address is None:
         return None
-    return AssetRef(chain_id=chain, token=address, symbol=_text(symbol), decimals=_decimals(decimals))
+    readable = places if places is not None and 0 <= places <= MAX_TOKEN_DECIMALS else None
+    return AssetRef(chain_id=chain, token=address, symbol=_text(symbol), decimals=readable)
 
 
 def _to_asset_ref(order: Wire) -> AssetRef | None:
@@ -930,14 +936,14 @@ def to_created_swap(
         symbol=order["depositTokenSymbol"],
         decimals=order["depositTokenDecimals"],
     )
-    to_asset = Asset(
-        chain_id=order["toChainId"],
-        token=order["toToken"],
-        symbol=order["toTokenSymbol"],
-        decimals=order["toTokenDecimals"],
+    # The output asset describes amounts only with its decimals; without them, `swap.to_asset` still names it.
+    to_asset = _asset(
+        order.get("toChainId"), order.get("toToken"), order.get("toTokenSymbol"), order.get("toTokenDecimals")
     )
     deposit_amount = _amount(deposit_asset, order["depositAmount"], order.get("amountUsd"))
-    quoted = _amount(to_asset, order["expectedOutput"]) if order.get("expectedOutput") else None
+    if order.get("expectedOutput") and to_asset is None:
+        raise TypeError("the created swap states an expected output without its asset's decimals")
+    quoted = _amount(to_asset, order["expectedOutput"]) if to_asset and order.get("expectedOutput") else None
     return CreatedSwapOrder(
         id=order["orderId"],
         session_id=order["sessionId"],
@@ -1271,13 +1277,15 @@ def _payout_tokens(value: Any) -> SwapPayoutTokens | None:
     )
 
 
-def _per_asset(value: Any) -> dict[str, str]:
+def _per_asset(value: Any) -> FrozenMap:
     """A per-asset table of the bridge terms, keyed by lower-case asset key, each value a decimal string. A value that
     is neither a non-negative finite number nor a decimal string is left out; so is a key that repeats another in
     another case (the first one stands)."""
     table: dict[str, str] = {}
     for key, amount in (value if _is_record(value) else {}).items():
-        lower = str(key).strip().lower()
+        if not isinstance(key, str):
+            continue
+        lower = key.strip().lower()
         if _is_finite(amount) and amount >= 0:
             decimal: str | None = number_to_decimal(amount)
         elif isinstance(amount, str) and re.fullmatch(r"[0-9]+(\.[0-9]+)?", amount):
@@ -1286,12 +1294,13 @@ def _per_asset(value: Any) -> dict[str, str]:
             decimal = None
         if decimal is not None and lower not in table:
             table[lower] = decimal
-    return table
+    return FrozenMap(table)
 
 
 def to_bridge_terms(terms: Wire) -> BridgeTerms:
-    """The bridge's terms: the fee rates, the per-asset tables, and every asset this SDK version knows, open or
-    closed."""
+    """The bridge's terms: the fee rates, the per-asset tables, and each asset row whose key this SDK version knows, in
+    the API's order, open or closed. A row whose key is not a string is left out; a flag that is not `true` reads as
+    closed. A key the API lists twice is listed twice, each row as stated: never one picked over the other."""
     minimums = _per_asset(terms.get("minimums"))
     flat = _per_asset(terms["fees"].get("withdrawalFlat"))
     deposit_fee_bps = fraction_to_bps(terms["fees"]["depositFeeRate"])
@@ -1301,14 +1310,15 @@ def to_bridge_terms(terms: Wire) -> BridgeTerms:
         return None if value is None else _amount(asset, decimal_to_atomic(value, asset.decimals))
 
     out = []
-    seen: set[str] = set()
     for entry in terms.get("assets") or []:
-        # Keys match in any case: `XMR` is `xmr`. A key listed twice is read once.
-        key = str(entry["key"]).strip().lower()
-        assets = bridge_assets(key)
-        if assets is None or key in seen:
+        wire_key = entry.get("key") if _is_record(entry) else None
+        if not isinstance(wire_key, str):
             continue
-        seen.add(key)
+        # Keys match in any case: `XMR` is `xmr`.
+        key = wire_key.strip().lower()
+        assets = bridge_assets(key)
+        if assets is None:
+            continue
         native, wrapped = assets
         out.append(
             BridgeAsset(
@@ -1316,12 +1326,12 @@ def to_bridge_terms(terms: Wire) -> BridgeTerms:
                 native=native,
                 wrapped=wrapped,
                 deposit=BridgeDepositRules(
-                    enabled=entry["deposit"] is True,
+                    enabled=entry.get("deposit") is True,
                     fee_bps=deposit_fee_bps,
                     minimum=decimal_amount(native, minimums.get(key)),
                 ),
                 withdrawal=BridgeWithdrawalRules(
-                    enabled=entry["withdraw"] is True,
+                    enabled=entry.get("withdraw") is True,
                     fee_bps=withdrawal_fee_bps,
                     flat_fee=decimal_amount(native, flat.get(key)),
                     minimum=decimal_amount(wrapped, minimums.get(key)),

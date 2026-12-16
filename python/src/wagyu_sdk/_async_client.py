@@ -1099,7 +1099,9 @@ class AsyncNodes:
         Raises WagyuApiError when the API refuses the read, WagyuConnectionError when no response arrives.
 
         Example:
-            first, *fallbacks = await wagyu.nodes.list()
+            for node in await wagyu.nodes.list():  # may be empty
+                if try_connect(node):
+                    break
         """
         reply = await self._transport.exchange("listNodes", options=options)
         return translate("listNodes", adapt.to_nodes, reply)

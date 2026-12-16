@@ -14,7 +14,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from wagyu_sdk import WagyuResponseValidationError, _base
 from wagyu_sdk import _adapt as adapt
-from wagyu_sdk.types import BridgeOrder, Page, SwapOrder
+from wagyu_sdk.types import BridgeOrder, OrderSummary, Page, RecentOrder, SwapOrder
 
 from . import wire_models
 
@@ -429,6 +429,85 @@ def test_reads_the_bridge_terms_with_closed_assets_and_keys_in_any_case() -> Non
     # `to_bridge_assets` still lists the open ones only, and the terms hash like every model.
     assert [asset.key for asset in adapt.to_bridge_assets(terms)] == ["xmr"]
     assert hash(read) == hash(adapt.to_bridge_terms(terms))
+
+
+def test_the_bridge_terms_tables_are_read_only_and_hash_by_their_contents_whatever_their_order() -> None:
+    fees = {"depositFeeRate": 0, "withdrawalFeeRate": 0.02, "withdrawalFlat": {}}
+    first = adapt.to_bridge_terms({"fees": fees, "minimums": {"xmr": 0.01, "trx": 10}})
+    second = adapt.to_bridge_terms({"fees": fees, "minimums": {"trx": 10, "xmr": 0.01}})
+    assert first == second
+    assert hash(first) == hash(second)
+    assert len({first, second}) == 1
+    with pytest.raises(TypeError):
+        first.minimums["xmr"] = "100"  # type: ignore[index]
+    assert first.model_dump(by_alias=True)["minimums"] == {"xmr": "0.01", "trx": "10"}
+    assert json.loads(first.model_dump_json(by_alias=True))["withdrawalFlatFees"] == {}
+
+
+def test_the_bridge_terms_skip_a_row_without_a_string_key_and_read_a_missing_flag_as_closed() -> None:
+    fees = {"depositFeeRate": 0, "withdrawalFeeRate": 0.02, "withdrawalFlat": {}}
+    rows = [
+        {"key": ["xmr"], "deposit": True, "withdraw": False},
+        {"deposit": True, "withdraw": False},
+        "xmr",
+        {"key": "xmr", "withdraw": True},
+    ]
+    terms = adapt.to_bridge_terms({"fees": fees, "assets": rows})
+    assert [(asset.key, asset.deposit.enabled, asset.withdrawal.enabled) for asset in terms.assets] == [
+        ("xmr", False, True)
+    ]
+
+
+def test_the_bridge_terms_list_a_key_listed_twice_as_stated_and_assets_keeps_the_open_row() -> None:
+    fees = {"depositFeeRate": 0, "withdrawalFeeRate": 0.02, "withdrawalFlat": {}}
+    rows = [{"key": "xmr", "deposit": False, "withdraw": False}, {"key": "XMR", "deposit": True, "withdraw": False}]
+    terms = adapt.to_bridge_terms({"fees": fees, "assets": rows})
+    assert [(asset.key, asset.deposit.enabled) for asset in terms.assets] == [("xmr", False), ("xmr", True)]
+    assert [(asset.key, asset.deposit.enabled) for asset in adapt.to_bridge_assets({"fees": fees, "assets": rows})] == [
+        ("xmr", True)
+    ]
+
+
+def test_an_output_asset_reference_states_only_what_the_contract_allows() -> None:
+    wire = next(case["wire"] for case in FIXTURE["summaries"] if case["name"] == "summary-swap-no-expected-output")
+    negative = adapt.to_summary({**wire, "toChainId": -1})
+    assert negative is not None
+    assert negative.to_asset is None
+    too_many = adapt.to_summary({**wire, "toTokenSymbol": "USDC", "toTokenDecimals": 37})
+    assert too_many is not None
+    assert too_many.to_asset is not None
+    assert (too_many.to_asset.symbol, too_many.to_asset.decimals) == ("USDC", None)
+
+
+def test_a_created_swap_without_its_output_symbol_and_decimals_still_names_its_output_asset() -> None:
+    wire = next(case["wire"] for case in FIXTURE["created"] if case["name"] == "created-swap-no-expected-output")
+    bare = {key: value for key, value in wire.items() if key not in ("toTokenSymbol", "toTokenDecimals")}
+    created = adapt.to_created_swap(bare)
+    assert created.swap.to is None
+    assert created.swap.to_asset is not None
+    assert (created.swap.to_asset.chain_id, created.swap.to_asset.symbol, created.swap.to_asset.decimals) == (
+        42161,
+        None,
+        None,
+    )
+    # An expected output it cannot format fails the read: its decimals are never guessed.
+    with pytest.raises(TypeError, match="without its asset's decimals"):
+        adapt.to_created_swap({**bare, "expectedOutput": "1000000"})
+
+
+def test_a_model_dumped_by_1_8_still_validates_with_each_new_field_none() -> None:
+    order = adapt.to_order(next(case["wire"] for case in FIXTURE["orders"] if case["name"] == "swap-awaiting"))
+    assert isinstance(order, SwapOrder)
+    dumped = order.model_dump(by_alias=True)
+    del dumped["swap"]["toAsset"]
+    assert SwapOrder.model_validate(dumped).swap.to_asset is None
+    summary = adapt.to_summary(next(case["wire"] for case in FIXTURE["summaries"] if case["name"] == "summary-swap"))
+    assert summary is not None
+    old_summary = {key: value for key, value in summary.model_dump(by_alias=True).items() if key != "toAsset"}
+    assert OrderSummary.model_validate(old_summary).to_asset is None
+    old_row = {"key": "row-1", "from": {"symbol": "BTC", "chainId": None, "amount": None}, "createdAt": None}
+    old_row |= {"to": {"symbol": "XMR", "chainId": None, "amount": None}, "completedAt": None}
+    assert RecentOrder.model_validate(old_row).status is None
 
 
 def test_lists_only_the_bridge_assets_this_version_knows() -> None:

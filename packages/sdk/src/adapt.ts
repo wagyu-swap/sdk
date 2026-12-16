@@ -230,15 +230,22 @@ function assetOf(
   return { chainId, token, symbol: symbol ?? token, decimals };
 }
 
+/** The most decimals the contract's `TokenDecimals` allows: an {@link AssetRef} states no others. */
+const MAX_TOKEN_DECIMALS = 36;
+
 /**
  * The asset a response names by its chain and token, with its symbol and decimals when it states them, or `null`
- * without a readable chain and token. Unlike {@link assetOf}, it needs no decimals: it describes no amount.
+ * without a readable chain (a non-negative integer, as the contract's `ChainId`) and token. Decimals outside the
+ * contract's `TokenDecimals` (an integer from 0 to 36) read as `null`. Unlike {@link assetOf}, it needs no decimals: it
+ * describes no amount.
  */
 function assetRefOf(chainId: unknown, token: unknown, symbol: unknown, decimals: unknown): AssetRef | null {
   const id = integer(chainId);
   const address = text(token);
-  if (id === null || address === null) return null;
-  return { chainId: id, token: address, symbol: text(symbol), decimals: decimalsOf(decimals) };
+  if (id === null || id < 0 || address === null) return null;
+  const places = integer(decimals);
+  const readable = places !== null && places >= 0 && places <= MAX_TOKEN_DECIMALS ? places : null;
+  return { chainId: id, token: address, symbol: text(symbol), decimals: readable };
 }
 
 /** A list row's status from its wire status, when it states no customer state. A newer one reads as `processing`. */
@@ -854,14 +861,18 @@ export function toCreatedSwap(
     symbol: order.depositTokenSymbol,
     decimals: order.depositTokenDecimals,
   };
-  const toAsset: Asset = {
-    chainId: order.toChainId,
-    token: order.toToken,
-    symbol: order.toTokenSymbol,
-    decimals: order.toTokenDecimals,
-  };
+  // The output asset describes amounts only with its decimals; without them, `swap.toAsset` still names it.
+  const toAsset = assetOf(
+    order.toChainId,
+    order.toToken ?? undefined,
+    order.toTokenSymbol ?? undefined,
+    order.toTokenDecimals ?? undefined,
+  );
+  if (order.expectedOutput && !toAsset) {
+    throw new TypeError("the created swap states an expected output without its asset's decimals");
+  }
   const depositAmount = amountOf(depositAsset, order.depositAmount, order.amountUsd);
-  const quoted = order.expectedOutput ? amountOf(toAsset, order.expectedOutput) : null;
+  const quoted = toAsset && order.expectedOutput ? amountOf(toAsset, order.expectedOutput) : null;
   const { payees }: WireRecord = order;
   return {
     id: order.orderId,
@@ -1260,7 +1271,11 @@ function perAsset(value: unknown): Record<string, string> {
   return Object.fromEntries(table);
 }
 
-/** The bridge's terms: the fee rates, the per-asset tables, and every asset this SDK version knows, open or closed. */
+/**
+ * The bridge's terms: the fee rates, the per-asset tables, and each asset row whose key this SDK version knows, in the
+ * API's order, open or closed. A row whose key is not a string is left out; a flag that is not `true` reads as closed.
+ * A key the API lists twice is listed twice, each row as stated: never one picked over the other.
+ */
 export function toBridgeTerms(terms: WireBridgeTerms): BridgeTerms {
   const minimums = perAsset(terms.minimums);
   const withdrawalFlatFees = perAsset(terms.fees.withdrawalFlat);
@@ -1268,13 +1283,13 @@ export function toBridgeTerms(terms: WireBridgeTerms): BridgeTerms {
   const withdrawalFeeBps = fractionToBps(terms.fees.withdrawalFeeRate);
   const decimalAmount = (asset: Asset, value: string | undefined): Amount | null =>
     value === undefined ? null : amountOf(asset, decimalToAtomic(value, asset.decimals));
-  const seen = new Set<string>();
-  const assets = (terms.assets ?? []).flatMap((entry): BridgeAsset[] => {
-    // Keys match in any case: `XMR` is `xmr`. A key listed twice is read once.
-    const key = String(entry.key).trim().toLowerCase();
+  const assets = (terms.assets ?? []).flatMap((row: unknown): BridgeAsset[] => {
+    const { key: wireKey, deposit, withdraw }: WireRecord = isRecord(row) ? row : {};
+    if (typeof wireKey !== 'string') return [];
+    // Keys match in any case: `XMR` is `xmr`.
+    const key = wireKey.trim().toLowerCase();
     const known = bridgeAssets(key);
-    if (!known || seen.has(key)) return [];
-    seen.add(key);
+    if (!known) return [];
     const { native, wrapped } = known;
     return [
       {
@@ -1282,12 +1297,12 @@ export function toBridgeTerms(terms: WireBridgeTerms): BridgeTerms {
         native,
         wrapped,
         deposit: {
-          enabled: entry.deposit === true,
+          enabled: deposit === true,
           feeBps: depositFeeBps,
           minimum: decimalAmount(native, minimums[key]),
         },
         withdrawal: {
-          enabled: entry.withdraw === true,
+          enabled: withdraw === true,
           feeBps: withdrawalFeeBps,
           flatFee: decimalAmount(native, withdrawalFlatFees[key]),
           minimum: decimalAmount(wrapped, minimums[key]),

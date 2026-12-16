@@ -772,7 +772,7 @@ export class Nodes {
    *
    * @example
    * ```ts
-   * const [first, ...fallbacks] = await wagyu.nodes.list();
+   * for (const node of await wagyu.nodes.list()) if (await tryConnect(node)) break; // may be empty
    * ```
    * @throws WagyuApiError when the API refuses the read; WagyuConnectionError when no response arrives.
    */

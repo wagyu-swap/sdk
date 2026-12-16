@@ -137,6 +137,8 @@ if current.next_action == "refund_address" and recovery and recovery.phase == "a
 
 `suggested_address` is only an offer: an address the order already has on that chain (for `table_deposit`, the table's
 payout address). Nothing is sent to it until the customer confirms it and you submit it; never submit it silently.
+The order `set_refund_address` returns also has `saved_refund_address`: the address as the API's answer to the write
+echoed it (None when the answer does not state it).
 
 `set_refund_address`, `set_payout_address` and `continue_with_deposit` save the change, then read the order back. If
 only the read fails, they raise a `WagyuReadBackError` whose message says the change was saved (`__cause__` is the
@@ -287,20 +289,21 @@ so the output shows up; it adds no handler to `wagyu_sdk`.
 | Resource         | Methods                                                                                                                                                        |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wagyu.swaps`    | `quote`, `create`, `assets`, `tokens`, `terms`, `recent`, `route_stats`                                                                                        |
-| `wagyu.bridges`  | `quote`, `create`, `assets`, `recent`                                                                                                                          |
+| `wagyu.bridges`  | `quote`, `create`, `assets`, `terms`, `recent`                                                                                                                 |
 | `wagyu.orders`   | `get`, `watch`, `wait`, `deposit`, `list`, `fills`, `set_refund_address`, `set_payout_address`, `continue_with_deposit`, `delete`, `review`, `set_review`      |
 | `wagyu.points`   | `get(address)`: an address's points balance (`total`, `rank`, volume), as decimal strings; `leaderboard`.                                                      |
 | `wagyu.stats`    | `daily`: order counts and volume per day.                                                                                                                      |
+| `wagyu.nodes`    | `list`: Monero nodes for a self-custody wallet, in order of priority (a plain list, not paginated).                                                            |
 | `wagyu.notice()` | The site-wide notice, or None.                                                                                                                                 |
 | `wagyu.raw`      | `request(operation_id, ...)`: the API's raw JSON, for the operations the model doesn't cover (see [Raw-only operations](#raw-only-operations)). Not versioned. |
 
 The names match the [TypeScript SDK](https://github.com/wagyu-swap/sdk/tree/main/packages/sdk), in snake_case, except
 for address validation and the `realtime` watch option, which are in the TypeScript SDK only. The resource classes are
-exported (`Swaps`, `Bridges`, `Orders`, `Points`, `Stats`, `Raw`, and `AsyncSwaps`... for `AsyncWagyu`), and
+exported (`Swaps`, `Bridges`, `Orders`, `Points`, `Stats`, `Nodes`, `Raw`, and `AsyncSwaps`... for `AsyncWagyu`), and
 `OperationId` lists the operation ids `raw.request` takes. Every method takes
 `options={"timeout": ..., "max_retries": ..., "headers": ..., "integrator_key": ...}` for a single call (see
-[Per-call headers](#per-call-headers)). A list (`tokens`, `list`, `fills`) yields every item in a loop, or returns one
-page: `.page()` on `Wagyu`, `await` on `AsyncWagyu`.
+[Per-call headers](#per-call-headers)). A paginated list (`swaps.tokens`, `orders.list`, `orders.fills`) yields every item in a
+loop, or returns one page: `.page()` on `Wagyu`, `await` on `AsyncWagyu`.
 
 A listed order (`OrderSummary`) has `stage`, `next_action`, `notice`, `deposit_observed`, its `transactions` and
 `expires_at`. A summary is a hint: when the list states a row's customer state, `status`, `stage`, `next_action` and

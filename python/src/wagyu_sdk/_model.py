@@ -7,12 +7,47 @@ immutable and hashable: fields can't be set, and sequences are tuples.
 
 from __future__ import annotations
 
-from typing import Annotated, Generic, Literal, TypeVar
+from collections.abc import Iterator, Mapping
+from typing import Annotated, Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, GetCoreSchemaHandler
 from pydantic.alias_generators import to_camel
+from pydantic_core import core_schema
 
 T = TypeVar("T")
+
+
+class FrozenMap(Mapping[str, str]):
+    """A read-only mapping of strings, as the model's per-key tables hold them: it can't be changed, it hashes by its
+    contents (whatever their order), equals any mapping with the same items, and dumps as a JSON object."""
+
+    __slots__ = ("_items",)
+
+    def __init__(self, items: Mapping[str, str] | None = None) -> None:
+        self._items: dict[str, str] = dict(items or {})
+
+    def __getitem__(self, key: str) -> str:
+        return self._items[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._items)
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def __hash__(self) -> int:
+        return hash(frozenset(self._items.items()))
+
+    def __repr__(self) -> str:
+        return f"FrozenMap({self._items!r})"
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
+        return core_schema.no_info_after_validator_function(
+            cls,
+            core_schema.dict_schema(core_schema.str_schema(), core_schema.str_schema()),
+            serialization=core_schema.plain_serializer_function_ser_schema(dict),
+        )
 
 
 class Model(BaseModel):
@@ -46,7 +81,7 @@ class AssetRef(Model):
     symbol: str | None
     """The token's symbol, such as `"USDC"`, or None when the response does not state it."""
     decimals: int | None
-    """How many decimal places the token has (an integer from 0 to 255), or None when not stated or not one."""
+    """How many decimal places the token has (an integer from 0 to 36), or None when not stated or not one."""
 
 
 class Amount(Model):
@@ -428,7 +463,7 @@ class SwapDetails(Model):
     receive; `quoted_to` and `received` are its own too). Until a deposit arrives, the quote's output for the amount
     asked; once a deposit of another amount arrives (more or less than asked), the API's estimate for what actually
     arrived. An estimate until the order completes: then `received` is what was paid."""
-    to_asset: AssetRef | None
+    to_asset: AssetRef | None = None
     """The asset the order pays out, as it names it: there even when `to` is None because the order states no expected
     output yet, so check it before paying. None only when the order does not name the asset's chain and token. On a
     payout in another token than quoted, `received` names the token actually paid."""
@@ -576,7 +611,7 @@ class OrderSummary(Model):
     to: Amount | None
     """The quote's output for the amount asked, when the list states its asset. Lists don't state revisions: once a
     deposit of another amount arrives, `wagyu.orders.get` has the revised `swap.to`."""
-    to_asset: AssetRef | None
+    to_asset: AssetRef | None = None
     """The asset the order pays out, when the list names its chain and token: there even when `to` is None because the
     row states no expected output."""
     transactions: tuple[Transaction, ...]
@@ -651,7 +686,7 @@ class Quote(Model):
     delivery: QuoteDelivery | None
     """The payout delays a create on this route may choose, or None when it pays as soon as it can. Toward a token, only
     on a quote with shares (see `SwapPayoutDelivery.split_windows_seconds`)."""
-    fee_parts: QuoteFeeParts | None
+    fee_parts: QuoteFeeParts | None = None
     """A bridge quote's fee in its two parts, as the API states them: the flat fee and the part at the percentage rate
     (`fee_bps`), next to the whole fee in `fees`. None on a swap quote, whose fees are in `fees`."""
 
@@ -857,29 +892,16 @@ class BridgeTerms(Model):
     """The deposit fee rate, in basis points: the coin to its wrapped token."""
     withdrawal_fee_bps: int | float
     """The withdrawal fee rate, in basis points: the wrapped token back to the coin."""
-    withdrawal_flat_fees: dict[str, str]
+    withdrawal_flat_fees: FrozenMap
     """The flat fee on a withdrawal, per asset key, as a decimal string in the coin's units. Lists every key the API
-    states, including assets this SDK version does not know. Read it; do not change it."""
-    minimums: dict[str, str]
+    states, including assets this SDK version does not know."""
+    minimums: FrozenMap
     """The smallest amount sent, per asset key, as a decimal string in the coin's units: a floor on the gross amount,
-    from which the fees are taken. Lists every key the API states, including assets this SDK version does not know.
-    Read it; do not change it."""
+    from which the fees are taken. Lists every key the API states, including assets this SDK version does not know."""
     assets: tuple[BridgeAsset, ...]
-    """Every bridge asset the API lists that this SDK version knows, including those closed in both directions: read
-    `deposit.enabled` and `withdrawal.enabled` before offering one. `wagyu.bridges.assets()` lists the open ones
-    only."""
-
-    def __hash__(self) -> int:
-        # The per-asset tables are dicts, which do not hash: their items do.
-        return hash(
-            (
-                self.deposit_fee_bps,
-                self.withdrawal_fee_bps,
-                tuple(self.withdrawal_flat_fees.items()),
-                tuple(self.minimums.items()),
-                self.assets,
-            )
-        )
+    """Every bridge asset row the API lists whose key this SDK version knows, in its order, including those closed in
+    both directions: read `deposit.enabled` and `withdrawal.enabled` before offering one. `wagyu.bridges.assets()` lists
+    the open ones only."""
 
 
 class PointsBalance(Model):
@@ -902,7 +924,7 @@ class PointsBalance(Model):
     """Volume credited by a bonus, in US dollars, rounded to the cent."""
     points_per_usd: str
     """Points earned per US dollar of eligible volume."""
-    formula_label: str | None
+    formula_label: str | None = None
     """The points formula's label, as the API words it, or None when the response does not state it."""
     last_order_at: str | None
     """When the address's last order was made, or None."""
@@ -926,9 +948,10 @@ class LeaderboardEntry(Model):
     """The part of `volume_usd` that earns points, rounded to the cent."""
     bonus_volume_usd: str
     """Volume credited by a bonus, in US dollars, rounded to the cent."""
-    total_volume: str | None
-    """The row's `totalVolume`, exactly as the API states it (a decimal string, not rounded), or None when it does not
-    state a number. The API does not document its unit: do not take it for `volume_usd`."""
+    total_volume: str | None = None
+    """The row's `totalVolume` as a decimal string, not rounded to the cent, or None when the row does not state a
+    number. The TypeScript SDK reads it as a JavaScript number, so past 2^53 or about 15 significant digits the two
+    SDKs may differ. The API does not document its unit: do not take it for `volume_usd`."""
     last_order_at: str | None
     """When the address's last order was made, or None."""
 
@@ -959,7 +982,7 @@ class RecentOrder(Model):
 
     key: str
     """Opaque row key, stable across polls: use it to tell rows apart. Not an order id: it opens no order."""
-    status: OrderStatus | None
+    status: OrderStatus | None = None
     """The row's status, as the feed states it: `completed` today, the only status the feeds list. None for a status
     this SDK version does not know."""
     from_: RecentSide = Field(alias="from")

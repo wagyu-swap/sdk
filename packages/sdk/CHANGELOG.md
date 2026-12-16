@@ -9,23 +9,23 @@
 
   - `SwapOrder.swap.toAsset` and `OrderSummary.toAsset` (`AssetRef { chainId, token, symbol, decimals }`): the asset the
     order pays out, named even when it states no expected output yet (`swap.to` and `to` are then `null`, never a zero
-    amount). `symbol` and `decimals` are `null` when the response does not state them. Check it before paying a
-    created swap. An `AssetRef` is an `AssetInput`: pass it to `swaps.quote`.
+    amount). `symbol` and `decimals` are `null` when the response does not state them (decimals outside the
+    contract's 0 to 36 included). Check it before paying a created swap. An `AssetRef` is an `AssetInput`: pass it to `swaps.quote`.
   - `swaps.create` reads the response's `product`: a response that is not a swap fails with
     `WagyuResponseValidationError` (its `createdOrder` names the order), instead of being typed as a swap.
   - `wagyu.nodes.list()`: the Monero nodes the API recommends for a self-custody wallet (`GET /v2/nodes`), in order of
     priority. `listNodes` is no longer raw-only.
   - `bridges.terms()` (`BridgeTerms`): the deposit and withdrawal fee rates in basis points, the flat withdrawal fee and
-    the minimum of each asset key the API states (`withdrawalFlatFees`, `minimums`, as decimal strings), and every
-    asset this SDK version knows, closed ones included (`deposit.enabled`, `withdrawal.enabled`). `bridges.assets()`
-    still lists the open ones only.
+    the minimum of each asset key the API states (`withdrawalFlatFees`, `minimums`, as decimal strings), and each asset
+    row whose key this SDK version knows, in the API's order, closed ones included (`deposit.enabled`,
+    `withdrawal.enabled`). `bridges.assets()` still lists the open ones only.
   - Bridge asset keys match in any case (`XMR` is `xmr`) wherever the API states one: terms, quotes and orders.
   - `Quote.feeParts` (`{ flat, percent }`): a bridge quote's flat fee and its fee at the percentage rate, as the API
     states them, in the asset sent. `null` on a swap quote.
   - `PointsBalance.formulaLabel`: the points formula's label.
   - `RecentOrder.status`: the row's status (`completed`; `null` for a status this version does not know).
-  - `LeaderboardEntry.totalVolume`: the row's `totalVolume`, as an exact decimal string. The API does not document its
-    unit: it is not `volumeUsd`.
+  - `LeaderboardEntry.totalVolume`: the row's `totalVolume`, as a decimal string not rounded to the cent (read as a
+    JavaScript number, so past 2^53 it may lose precision). The API does not document its unit: it is not `volumeUsd`.
   - `orders.setRefundAddress` returns the order read back with `savedRefundAddress`: the refund address the API's answer
     to the write echoed (`RefundAddressSetOrder`).
 

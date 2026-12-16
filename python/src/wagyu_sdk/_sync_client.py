@@ -1087,7 +1087,9 @@ class Nodes:
         Raises WagyuApiError when the API refuses the read, WagyuConnectionError when no response arrives.
 
         Example:
-            first, *fallbacks = wagyu.nodes.list()
+            for node in wagyu.nodes.list():  # may be empty
+                if try_connect(node):
+                    break
         """
         reply = self._transport.exchange("listNodes", options=options)
         return translate("listNodes", adapt.to_nodes, reply)

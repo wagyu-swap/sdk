@@ -144,6 +144,8 @@ if (current.nextAction === 'refund_address' && recovery?.phase === 'address_requ
 
 `suggestedAddress` is only an offer: an address the order already has on that chain (for `table_deposit`, the table's
 payout address). Nothing is sent to it until the customer confirms it and you submit it; never submit it silently.
+The order `setRefundAddress` returns also has `savedRefundAddress`: the address as the API's answer to the write
+echoed it (`null` when the answer does not state it).
 
 `setRefundAddress`, `setPayoutAddress` and `continueWithDeposit` save the change, then read the order back. If only the
 read fails, they reject with a `WagyuReadBackError` whose message says the change was saved (its `cause` is the read's
@@ -267,16 +269,17 @@ const quick = wagyu.withOptions({ timeout: 5_000 }); // a copy with one setting 
 | Resource         | Methods                                                                                                                                                  |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wagyu.swaps`    | `quote`, `create`, `assets`, `tokens`, `terms`, `recent`, `routeStats`                                                                                   |
-| `wagyu.bridges`  | `quote`, `create`, `assets`, `recent`                                                                                                                    |
+| `wagyu.bridges`  | `quote`, `create`, `assets`, `terms`, `recent`                                                                                                           |
 | `wagyu.orders`   | `get`, `watch`, `wait`, `deposit`, `list`, `fills`, `setRefundAddress`, `setPayoutAddress`, `continueWithDeposit`, `delete`, `review`, `setReview`       |
 | `wagyu.points`   | `get(address)`: an address's points balance (`total`, `rank`, volume); `leaderboard`.                                                                    |
 | `wagyu.stats`    | `daily`: order counts and volume per day.                                                                                                                |
+| `wagyu.nodes`    | `list`: Monero nodes for a self-custody wallet, in order of priority (an array, not paginated).                                                          |
 | `wagyu.notice()` | The site-wide notice (`info`, `warning`, `outage`), or `null`.                                                                                           |
 | `wagyu.raw`      | `request(operationId, …)`: the API's raw JSON (`unknown`), for the operations the model doesn't cover (see [Raw-only operations](#raw-only-operations)). |
 
 Every method takes an optional last argument, `{ signal, timeout, maxRetries, headers, integratorKey }` (see
-[Per-call headers](#per-call-headers)). A list (`tokens`, `list`, `fills`) returns one page when awaited and every item
-when iterated:
+[Per-call headers](#per-call-headers)). A paginated list (`swaps.tokens`, `orders.list`, `orders.fills`) returns one page when
+awaited and every item when iterated:
 
 ```ts
 const page = await wagyu.swaps.tokens({ q: 'usdt' }); // { data, nextCursor }

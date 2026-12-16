@@ -39,7 +39,7 @@ export interface AssetRef {
   readonly token: string;
   /** The token's symbol, such as `'USDC'`, or `null` when the response does not state it. */
   readonly symbol: string | null;
-  /** How many decimal places the token has (an integer from 0 to 255), or `null` when not stated or not one. */
+  /** How many decimal places the token has (an integer from 0 to 36), or `null` when not stated or not one. */
   readonly decimals: number | null;
 }
 
@@ -823,8 +823,9 @@ export interface BridgeTerms {
    */
   readonly minimums: Readonly<Record<string, string>>;
   /**
-   * Every bridge asset the API lists that this SDK version knows, including those closed in both directions: read
-   * `deposit.enabled` and `withdrawal.enabled` before offering one. `wagyu.bridges.assets()` lists the open ones only.
+   * Every bridge asset row the API lists whose key this SDK version knows, in its order, including those closed in
+   * both directions: read `deposit.enabled` and `withdrawal.enabled` before offering one. A key the API lists twice is
+   * listed twice, as stated. `wagyu.bridges.assets()` lists the open ones only.
    */
   readonly assets: readonly BridgeAsset[];
 }
@@ -876,8 +877,9 @@ export interface LeaderboardEntry {
   /** Volume credited by a bonus, in US dollars, rounded to the cent. */
   readonly bonusVolumeUsd: string;
   /**
-   * The row's `totalVolume`, exactly as the API states it (a decimal string, not rounded), or `null` when it does not
-   * state a number. The API does not document its unit: do not take it for `volumeUsd`.
+   * The row's `totalVolume` as a decimal string, not rounded to the cent, or `null` when the row does not state a
+   * number. It is read as a JavaScript number, so a value beyond 2^53 or with more than about 15 significant digits may
+   * lose precision. The API does not document its unit: do not take it for `volumeUsd`.
    */
   readonly totalVolume: string | null;
   /** When the address's last order was made, or `null`. */

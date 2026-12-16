@@ -234,6 +234,36 @@ describe('bridges.terms', () => {
     expect(read.minimums).toEqual({ zec: '0.5' });
     expect(read.assets.find((asset) => asset.key === 'xmr')?.deposit.minimum).toBeNull();
   });
+
+  it('skips a row without a string key, and reads a missing flag as closed', async () => {
+    const rows = [
+      { key: ['xmr'], deposit: true, withdraw: false },
+      { deposit: true, withdraw: false },
+      'xmr',
+      { key: 'xmr', withdraw: true },
+    ];
+    const api = fakeApi(json({ ...terms, assets: rows }));
+    const read = await new Wagyu({ fetch: api.fetch }).bridges.terms();
+    expect(read.assets.map((asset) => [asset.key, asset.deposit.enabled, asset.withdrawal.enabled])).toEqual([
+      ['xmr', false, true],
+    ]);
+  });
+
+  it('lists a key listed twice as stated, and assets keeps the open row', async () => {
+    const rows = [
+      { key: 'xmr', deposit: false, withdraw: false },
+      { key: 'XMR', deposit: true, withdraw: false },
+    ];
+    const api = fakeApi(json({ ...terms, assets: rows }), json({ ...terms, assets: rows }));
+    const wagyu = new Wagyu({ fetch: api.fetch });
+    const read = await wagyu.bridges.terms();
+    expect(read.assets.map((asset) => [asset.key, asset.deposit.enabled])).toEqual([
+      ['xmr', false],
+      ['xmr', true],
+    ]);
+    const open = await wagyu.bridges.assets();
+    expect(open.map((asset) => [asset.key, asset.deposit.enabled])).toEqual([['xmr', true]]);
+  });
 });
 
 describe('swaps.routeStats', () => {
