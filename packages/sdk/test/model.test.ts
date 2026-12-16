@@ -143,7 +143,7 @@ describe('a field the model types X | null is null, never undefined', () => {
         '{"asset":"xmr","direction":"deposit","grossAtomic":"10","netAtomic":"9","feeAtomic":"1","minimumAtomic":"1","belowMinimum":false}',
       ),
     );
-    expect(quote).toMatchObject({ feeBps: null, available: true });
+    expect(quote).toMatchObject({ feeBps: null, available: true, feeParts: { flat: null, percent: null } });
     expect(undefinedPaths(quote)).toEqual([]);
   });
 
@@ -567,6 +567,33 @@ describe('the rules of the model', () => {
     expect(order.type === 'swap' && order.swap.from).toBeNull();
   });
 
+  it('names the asset paid out without an expected output, never as a zero amount', () => {
+    const order = get('swap-no-expected-output');
+    expect(order.type === 'swap' && order.swap.to).toBeNull();
+    expect(order.type === 'swap' && order.swap.quotedTo).toBeNull();
+    expect(order.type === 'swap' && order.swap.toAsset).toEqual({
+      chainId: 42161,
+      token: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
+      symbol: 'USDC',
+      decimals: 6,
+    });
+    const row = fixture.summaries.find((entry) => entry.name === 'summary-swap-no-expected-output');
+    if (!row) throw new Error('no fixture summary-swap-no-expected-output');
+    const summary = toSummary(row.wire);
+    expect(summary?.to).toBeNull();
+    // The row states neither the symbol nor the decimals: the asset is named without them.
+    expect(summary?.toAsset).toEqual({
+      chainId: 42161,
+      token: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
+      symbol: null,
+      decimals: null,
+    });
+    // An order that names no output token names no asset.
+    const empty = fixture.malformed.find((entry) => entry.name === 'malformed-to-token-empty');
+    const read = empty && toOrder(empty.wire);
+    expect(read?.type === 'swap' && read.swap.toAsset).toBeNull();
+  });
+
   it('lists only the bridge assets this SDK version knows', () => {
     const terms = {
       assets: [
@@ -605,8 +632,14 @@ describe('the rules of the model', () => {
       eligibleVolumeUsd: '12000.5',
       bonusVolumeUsd: '0',
       pointsPerUsd: '1.1',
+      formulaLabel: 'example',
       lastOrderAt: null,
     });
+    // A label that is not a non-empty string is not stated.
+    expect(toPointsBalance({ ...wire, formula: { pointsPerUsd: 1.1, label: '' } }).formulaLabel).toBeNull();
+    expect(
+      toPointsBalance(JSON.parse(JSON.stringify({ ...wire, formula: { pointsPerUsd: 1.1 } }))).formulaLabel,
+    ).toBeNull();
     // Dollar volumes are rounded to the cent, half away from zero; points stay exact.
     const rounded = toPointsBalance({
       ...wire,

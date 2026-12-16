@@ -14,6 +14,7 @@ Rules every conversion follows, as in adapt.ts:
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping
@@ -26,10 +27,12 @@ from ._model import (
     AddressForm,
     Amount,
     Asset,
+    AssetRef,
     BridgeAsset,
     BridgeDepositRules,
     BridgeDetails,
     BridgeOrder,
+    BridgeTerms,
     BridgeWithdrawalRules,
     ChainConfirmations,
     CoinflipDetails,
@@ -52,11 +55,16 @@ from ._model import (
     PointsBalance,
     Quote,
     QuoteDelivery,
+    QuoteFeeParts,
     QuotePayees,
     RecentAmount,
     RecentOrder,
     RecentSide,
     Recipient,
+    RefundAddressSetBridgeOrder,
+    RefundAddressSetCoinflipOrder,
+    RefundAddressSetOrder,
+    RefundAddressSetSwapOrder,
     RefundDestination,
     RefundRecovery,
     RewardPoints,
@@ -187,10 +195,11 @@ def bridge_asset_key(asset: str) -> str:
     return key
 
 
-def bridge_assets(key: str, wrapped_symbol: str | None = None) -> tuple[Asset, Asset] | None:
+def bridge_assets(asset: str, wrapped_symbol: str | None = None) -> tuple[Asset, Asset] | None:
     """A bridge asset's coin and its wrapped token on Hyperliquid (in the coin's units), or None for a key this SDK
-    version does not know: its decimals are never guessed. `wrapped_symbol` overrides the wrapped token's symbol when
-    the API states it."""
+    version does not know: its decimals are never guessed. Keys match in any case (`XMR` is `xmr`). `wrapped_symbol`
+    overrides the wrapped token's symbol when the API states it."""
+    key = asset.strip().lower()
     native_chain = BRIDGE_NATIVE.get(key)
     native = native_asset(native_chain) if native_chain is not None else None
     if native is None:
@@ -276,6 +285,22 @@ def _asset(chain_id: Any, token: Any, symbol: Any, decimals: Any) -> Asset | Non
     if chain_id is None or token is None or decimals is None:
         return None
     return Asset(chain_id=chain_id, token=token, symbol=symbol if symbol is not None else token, decimals=decimals)
+
+
+def _asset_ref(chain_id: Any, token: Any, symbol: Any, decimals: Any) -> AssetRef | None:
+    """The asset a response names by its chain and token, with its symbol and decimals when it states them, or None
+    without a readable chain and token. Unlike `_asset`, it needs no decimals: it describes no amount."""
+    chain, address = _integer(chain_id), _text(token)
+    if chain is None or address is None:
+        return None
+    return AssetRef(chain_id=chain, token=address, symbol=_text(symbol), decimals=_decimals(decimals))
+
+
+def _to_asset_ref(order: Wire) -> AssetRef | None:
+    """The asset an order or a list row pays out, as it names it."""
+    return _asset_ref(
+        order.get("toChainId"), order.get("toToken"), order.get("toTokenSymbol"), order.get("toTokenDecimals")
+    )
 
 
 def _status(status: str) -> str:
@@ -775,6 +800,7 @@ def _swap(order: Wire) -> SwapOrder:
             from_=from_amount,
             # Once a deposit of another amount than asked arrives, the API revises the estimate to what arrived.
             to=_first(_readable_amount(to_asset, order.get("fundedExpectedOutput")), quoted),
+            to_asset=_to_asset_ref(order),
             quoted_to=quoted,
             received=received,
             route=legs,
@@ -894,6 +920,10 @@ def to_created_swap(
     `delivery_window` is the one the create asked for, which the API accepted (it refuses a create with a window it
     does not offer); where the window starts is not stated. Nor does it echo `autoDelete`: `auto_delete` is what the
     create asked for (the API's default is False)."""
+    # A create that answers another product made an order this method cannot describe: never type it as a swap.
+    product = order.get("product")
+    if product != "swap":
+        raise TypeError(f"the create answered a {json.dumps(product)} order, not a swap")
     deposit_asset = Asset(
         chain_id=order["depositChainId"],
         token=order["depositToken"],
@@ -924,6 +954,7 @@ def to_created_swap(
         swap=SwapDetails(
             from_=deposit_amount,
             to=quoted,
+            to_asset=_to_asset_ref(order),
             quoted_to=quoted,
             received=None,
             route=[],
@@ -1029,6 +1060,7 @@ def to_summary(order: Wire) -> OrderSummary | None:
         else None,
         # The quote's output: lists don't state the revision an order read makes once another amount arrives.
         to=_amount(to_asset, order["expectedOutput"]) if to_asset and order.get("expectedOutput") else None,
+        to_asset=_to_asset_ref(order),
         transactions=[
             *_transaction("deposit", deposit_chain, order.get("depositTxHash")),
             *_payout_transactions(payees, own_payout),
@@ -1133,6 +1165,7 @@ def to_swap_quote(quote: Wire, from_: Asset, to: Asset, from_amount: str | None)
         available=True,
         payees=_quote_payees(quote.get("payees"), to),
         delivery=_quote_delivery(quote.get("delivery")),
+        fee_parts=None,
     )
 
 
@@ -1155,6 +1188,10 @@ def to_bridge_quote(quote: Wire) -> Quote:
         available=True if available is None else available,
         payees=ONE_PAYEE,
         delivery=None,
+        fee_parts=QuoteFeeParts(
+            flat=_readable_amount(sent, quote.get("flatFeeAtomic")),
+            percent=_readable_amount(sent, quote.get("percentFeeAtomic")),
+        ),
     )
 
 
@@ -1234,41 +1271,76 @@ def _payout_tokens(value: Any) -> SwapPayoutTokens | None:
     )
 
 
-def to_bridge_assets(terms: Wire) -> list[BridgeAsset]:
-    """The bridge's assets and their rules, for the assets this SDK version knows. Only assets open in at least one
-    direction: a closed bridge is not an option."""
-    minimums = terms.get("minimums") or {}
-    flat = terms["fees"].get("withdrawalFlat") or {}
+def _per_asset(value: Any) -> dict[str, str]:
+    """A per-asset table of the bridge terms, keyed by lower-case asset key, each value a decimal string. A value that
+    is neither a non-negative finite number nor a decimal string is left out; so is a key that repeats another in
+    another case (the first one stands)."""
+    table: dict[str, str] = {}
+    for key, amount in (value if _is_record(value) else {}).items():
+        lower = str(key).strip().lower()
+        if _is_finite(amount) and amount >= 0:
+            decimal: str | None = number_to_decimal(amount)
+        elif isinstance(amount, str) and re.fullmatch(r"[0-9]+(\.[0-9]+)?", amount):
+            decimal = amount
+        else:
+            decimal = None
+        if decimal is not None and lower not in table:
+            table[lower] = decimal
+    return table
 
-    def decimal_amount(asset: Asset, value: Any) -> Amount | None:
-        is_number = isinstance(value, (int, float, str)) and not isinstance(value, bool)
-        return _amount(asset, decimal_to_atomic(value, asset.decimals)) if is_number else None
+
+def to_bridge_terms(terms: Wire) -> BridgeTerms:
+    """The bridge's terms: the fee rates, the per-asset tables, and every asset this SDK version knows, open or
+    closed."""
+    minimums = _per_asset(terms.get("minimums"))
+    flat = _per_asset(terms["fees"].get("withdrawalFlat"))
+    deposit_fee_bps = fraction_to_bps(terms["fees"]["depositFeeRate"])
+    withdrawal_fee_bps = fraction_to_bps(terms["fees"]["withdrawalFeeRate"])
+
+    def decimal_amount(asset: Asset, value: str | None) -> Amount | None:
+        return None if value is None else _amount(asset, decimal_to_atomic(value, asset.decimals))
 
     out = []
+    seen: set[str] = set()
     for entry in terms.get("assets") or []:
-        assets = bridge_assets(entry["key"])
-        if assets is None or not (entry["deposit"] or entry["withdraw"]):
+        # Keys match in any case: `XMR` is `xmr`. A key listed twice is read once.
+        key = str(entry["key"]).strip().lower()
+        assets = bridge_assets(key)
+        if assets is None or key in seen:
             continue
+        seen.add(key)
         native, wrapped = assets
         out.append(
             BridgeAsset(
-                key=entry["key"],
+                key=key,
                 native=native,
                 wrapped=wrapped,
                 deposit=BridgeDepositRules(
-                    enabled=entry["deposit"],
-                    fee_bps=fraction_to_bps(terms["fees"]["depositFeeRate"]),
-                    minimum=decimal_amount(native, minimums.get(entry["key"])),
+                    enabled=entry["deposit"] is True,
+                    fee_bps=deposit_fee_bps,
+                    minimum=decimal_amount(native, minimums.get(key)),
                 ),
                 withdrawal=BridgeWithdrawalRules(
-                    enabled=entry["withdraw"],
-                    fee_bps=fraction_to_bps(terms["fees"]["withdrawalFeeRate"]),
-                    flat_fee=decimal_amount(native, flat.get(entry["key"])),
-                    minimum=decimal_amount(wrapped, minimums.get(entry["key"])),
+                    enabled=entry["withdraw"] is True,
+                    fee_bps=withdrawal_fee_bps,
+                    flat_fee=decimal_amount(native, flat.get(key)),
+                    minimum=decimal_amount(wrapped, minimums.get(key)),
                 ),
             )
         )
-    return out
+    return BridgeTerms(
+        deposit_fee_bps=deposit_fee_bps,
+        withdrawal_fee_bps=withdrawal_fee_bps,
+        withdrawal_flat_fees=flat,
+        minimums=minimums,
+        assets=out,
+    )
+
+
+def to_bridge_assets(terms: Wire) -> list[BridgeAsset]:
+    """The bridge's assets and their rules, for the assets this SDK version knows that are open in one direction at
+    least. A bridge closed in both directions is not an option: `to_bridge_terms` keeps it."""
+    return [asset for asset in to_bridge_terms(terms).assets if asset.deposit.enabled or asset.withdrawal.enabled]
 
 
 def to_token(token: Wire) -> Token:
@@ -1338,6 +1410,7 @@ def to_points_balance(points: Wire) -> PointsBalance:
         eligible_volume_usd=_cents(points["eligibleOrderVolumeUsd"]),
         bonus_volume_usd=_cents(points["bonusVolumeUsd"]),
         points_per_usd=number_to_decimal(points["formula"]["pointsPerUsd"]),
+        formula_label=_text(points["formula"].get("label")),
         last_order_at=points.get("lastOrderAt"),
     )
 
@@ -1353,6 +1426,8 @@ def to_leaderboard(leaderboard: Wire) -> list[LeaderboardEntry]:
             volume_usd=_cents(entry["volumeUsd"]),
             eligible_volume_usd=_cents(entry["eligibleOrderVolumeUsd"]),
             bonus_volume_usd=_cents(entry["bonusVolumeUsd"]),
+            # Exact, not rounded to the cent: the API does not document its unit.
+            total_volume=number_to_decimal(entry["totalVolume"]) if _is_finite(entry.get("totalVolume")) else None,
             last_order_at=entry.get("lastOrderAt"),
         )
         for entry in leaderboard["data"]
@@ -1371,12 +1446,18 @@ def _recent_side(symbol: str, chain_id: Any, atomic: Any, decimals: Any) -> Rece
     )
 
 
+def _recent_status(value: Any) -> str | None:
+    """A recent row's status, or None for a status this SDK version does not know (or one that is not a string)."""
+    return value if isinstance(value, str) and value in STATUSES else None
+
+
 def to_recent_orders(rows: Iterable[Wire]) -> list[RecentOrder]:
     """Recently completed orders of a public feed. The wire `orderId` is a row key, not an order id: it becomes
     `key`."""
     return [
         RecentOrder(
             key=row["orderId"],
+            status=_recent_status(row.get("status")),
             from_=_recent_side(
                 row["from"], row.get("fromChainId"), row.get("fromAmount"), row.get("fromTokenDecimals")
             ),
@@ -1386,6 +1467,32 @@ def to_recent_orders(rows: Iterable[Wire]) -> list[RecentOrder]:
         )
         for row in rows
     ]
+
+
+def to_nodes(response: Wire) -> list[str]:
+    """The Monero nodes the API recommends, in its order of priority. A response without a list fails the read; an
+    entry that is not a non-empty string is left out."""
+    nodes = response.get("nodes") if _is_record(response) else None
+    if not isinstance(nodes, list):
+        raise TypeError("the response states no list of nodes")
+    return [node for node in nodes if _text(node) is not None]
+
+
+def to_saved_refund_address(response: Any) -> str | None:
+    """The refund address the API's answer to `submitRefundAddress` echoes, or None when it states none as a string."""
+    return _text(response.get("refundAddress")) if _is_record(response) else None
+
+
+def with_saved_refund_address(
+    order: SwapOrder | BridgeOrder | CoinflipOrder, saved: str | None
+) -> RefundAddressSetOrder:
+    """An order read back after `submitRefundAddress`, with the refund address the answer to the write echoed."""
+    values = {name: getattr(order, name) for name in type(order).model_fields}
+    if isinstance(order, SwapOrder):
+        return RefundAddressSetSwapOrder(**values, saved_refund_address=saved)
+    if isinstance(order, BridgeOrder):
+        return RefundAddressSetBridgeOrder(**values, saved_refund_address=saved)
+    return RefundAddressSetCoinflipOrder(**values, saved_refund_address=saved)
 
 
 def to_route_stats(stats: Wire) -> RouteStats:

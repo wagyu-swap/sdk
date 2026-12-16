@@ -764,6 +764,36 @@ const orders: [string, WireOrder][] = [
     'swap-auto-delete-off',
     swap('auto-delete-off', 'awaiting_deposit', { kind: 'awaiting_deposit' }, { autoDelete: false }),
   ],
+  // No expected output stated yet: `swap.to` is null, and `swap.toAsset` still names the asset paid out.
+  [
+    'swap-no-expected-output',
+    (() => {
+      const { expectedOutput: _stated, ...unstated } = swap(
+        'no-expected',
+        'awaiting_deposit',
+        { kind: 'awaiting_deposit' },
+        {
+          fromChainId: 0,
+          depositChainId: 0,
+          fromToken: 'XMR',
+          depositToken: 'XMR',
+          fromTokenSymbol: 'XMR',
+          depositTokenSymbol: 'XMR',
+          fromTokenDecimals: 12,
+          depositTokenDecimals: 12,
+          fromAmount: '1000000000000',
+          depositAmount: '1000000000000',
+          depositAddress: '8BxExampleMoneroSubaddress',
+          toChainId: 42161,
+          toToken: ARBITRUM_USDC,
+          toTokenSymbol: 'USDC',
+          toTokenDecimals: 6,
+          toAddress: EVM_REFUND,
+        },
+      );
+      return unstated;
+    })(),
+  ],
 ];
 
 // Values that break the OpenAPI spec. A malformed field reads as null (a malformed notice as `unknown`), never as a
@@ -897,6 +927,8 @@ const malformed: [string, WireOrder][] = [
     ],
   }),
   malformedOrder('deposit-observed-not-boolean', { depositObserved: 'yes' }),
+  // An empty output token names no asset: `swap.toAsset` is null, never a guess.
+  malformedOrder('to-token-empty', { toToken: '', expectedOutput: undefined }),
   // Fields the spec requires, left out: every field the model types `X | null` reads as null, never undefined.
   [
     'malformed-swap-missing-fields',
@@ -1079,6 +1111,28 @@ const created = [
     toAddress: MONERO,
     expectedOutput: '1290000000000',
     amountUsd: 600.5,
+    expiresAt: LATER,
+  }),
+  // Created without an expected output: `swap.to` is null, `swap.toAsset` names the asset to check before paying.
+  createdCase<WireCreatedSwapOrder>('created-swap-no-expected-output', 'swap', toCreatedSwap, {
+    orderId: 'SWNEW005',
+    product: 'swap',
+    sessionId: '3f6e2a9c-1b7d-4e0a-9c2f-8d1e5b7a4c65',
+    status: 'awaiting_deposit',
+    customerState: { kind: 'awaiting_deposit' },
+    depositAddress: '8BxExampleMoneroSubaddress',
+    depositChainId: 0,
+    depositToken: 'XMR',
+    depositTokenSymbol: 'XMR',
+    depositTokenDecimals: 12,
+    depositAmount: '1000000000000',
+    toChainId: 42161,
+    toToken: ARBITRUM_USDC,
+    toTokenSymbol: 'USDC',
+    toTokenDecimals: 6,
+    toAddress: EVM_REFUND,
+    expectedOutput: null,
+    amountUsd: 160,
     expiresAt: LATER,
   }),
   // Created with autoDelete and a delivery window: the response echoes neither, the model states what was asked.
@@ -1462,6 +1516,29 @@ const summaries: [string, WireOrderSummary][] = [
         customerState: { kind: 'on_hold', since: NOW },
       }),
     ),
+  ],
+  // A row without an expected output, nor the output's symbol and decimals: `to` is null, `toAsset` names the asset.
+  [
+    'summary-swap-no-expected-output',
+    {
+      orderId: 'SW12',
+      product: 'swap',
+      status: 'awaiting_deposit',
+      chainId: 0,
+      toAddress: EVM_REFUND,
+      depositAddress: '8BxExampleMoneroSubaddress',
+      createdAt: NOW,
+      updatedAt: LATER,
+      fromChainId: 0,
+      fromToken: 'XMR',
+      fromTokenSymbol: 'XMR',
+      fromTokenDecimals: 12,
+      fromAmount: '1000000000000',
+      toChainId: 42161,
+      toToken: ARBITRUM_USDC,
+      customerState: { kind: 'awaiting_deposit' },
+      depositObserved: false,
+    },
   ],
   // A customer state or deposit flag that is not what the spec allows: read as if the row did not state it.
   [

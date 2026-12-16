@@ -341,6 +341,96 @@ def test_never_formats_an_amount_with_guessed_decimals() -> None:
     assert swap.swap.from_ is None
 
 
+def test_names_the_asset_paid_out_without_an_expected_output_never_as_a_zero_amount() -> None:
+    wire = next(case["wire"] for case in FIXTURE["orders"] if case["name"] == "swap-no-expected-output")
+    order = adapt.to_order(wire)
+    assert isinstance(order, SwapOrder)
+    assert (order.swap.to, order.swap.quoted_to) == (None, None)
+    assert order.swap.to_asset is not None
+    assert order.swap.to_asset.model_dump(by_alias=True) == {
+        "chainId": 42161,
+        "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "symbol": "USDC",
+        "decimals": 6,
+    }
+    row = next(case["wire"] for case in FIXTURE["summaries"] if case["name"] == "summary-swap-no-expected-output")
+    summary = adapt.to_summary(row)
+    assert summary is not None
+    assert summary.to is None
+    # The row states neither the symbol nor the decimals: the asset is named without them.
+    assert summary.to_asset is not None
+    assert (summary.to_asset.chain_id, summary.to_asset.symbol, summary.to_asset.decimals) == (42161, None, None)
+    empty = next(case["wire"] for case in FIXTURE["malformed"] if case["name"] == "malformed-to-token-empty")
+    read = adapt.to_order(empty)
+    assert isinstance(read, SwapOrder)
+    assert read.swap.to_asset is None
+
+
+def test_a_created_swap_whose_response_is_not_a_swap_fails_the_read() -> None:
+    wire = next(case["wire"] for case in FIXTURE["created"] if case["name"] == "created-swap")
+    with pytest.raises(TypeError, match=r'the create answered a "bridge" order, not a swap'):
+        adapt.to_created_swap({**wire, "product": "bridge"})
+
+
+def test_states_a_bridge_quotes_flat_and_percentage_fees_apart_in_the_asset_sent() -> None:
+    quote = {
+        "asset": "xmr",
+        "direction": "withdraw",
+        "grossAtomic": "10000000000000",
+        "netAtomic": "9974500000000",
+        "feeAtomic": "25500000000",
+        "flatFeeAtomic": "500000000",
+        "percentFeeAtomic": "25000000000",
+        "feePercent": 0.25,
+        "minimumAtomic": "10000000000",
+        "belowMinimum": False,
+        "available": True,
+    }
+    read = adapt.to_bridge_quote(quote)
+    assert read.fee_parts is not None
+    assert read.fee_parts.flat is not None
+    assert read.fee_parts.percent is not None
+    assert (read.fee_parts.flat.atomic, read.fee_parts.flat.formatted) == ("500000000", "0.0005")
+    assert (read.fee_parts.percent.atomic, read.fee_parts.percent.formatted) == ("25000000000", "0.025")
+    assert read.fee_parts.flat.asset == read.from_.asset
+    # A part that is not an atomic amount is not stated.
+    unstated = adapt.to_bridge_quote({**quote, "flatFeeAtomic": None, "percentFeeAtomic": "0.5"})
+    assert unstated.fee_parts is not None
+    assert (unstated.fee_parts.flat, unstated.fee_parts.percent) == (None, None)
+
+
+def test_reads_the_bridge_terms_with_closed_assets_and_keys_in_any_case() -> None:
+    terms = {
+        "fees": {
+            "depositFeeRate": 0.001,
+            "withdrawalFeeRate": 0.0025,
+            "withdrawalFlat": {"XMR": 0.0005, "Btc": 0.0001},
+            "withdrawalFlatXmr": 0.0005,
+            "withdrawalFlatTrx": 0,
+        },
+        "minimums": {"Xmr": 0.01, "BTC": 0.001, "trx": -1, "zec": "ten"},
+        "assets": [
+            {"key": "XMR", "deposit": True, "withdraw": False},
+            {"key": "trx", "deposit": False, "withdraw": False},
+            {"key": "btc", "deposit": True, "withdraw": True},
+        ],
+    }
+    read = adapt.to_bridge_terms(terms)
+    assert (read.deposit_fee_bps, read.withdrawal_fee_bps) == (10, 25)
+    assert read.withdrawal_flat_fees == {"xmr": "0.0005", "btc": "0.0001"}
+    assert read.minimums == {"xmr": "0.01", "btc": "0.001"}
+    assert [asset.key for asset in read.assets] == ["xmr", "trx"]
+    xmr, trx = read.assets
+    assert xmr.deposit.minimum is not None
+    assert xmr.deposit.minimum.formatted == "0.01"
+    assert xmr.withdrawal.flat_fee is not None
+    assert xmr.withdrawal.flat_fee.formatted == "0.0005"
+    assert (trx.deposit.enabled, trx.withdrawal.enabled, trx.deposit.minimum) == (False, False, None)
+    # `to_bridge_assets` still lists the open ones only, and the terms hash like every model.
+    assert [asset.key for asset in adapt.to_bridge_assets(terms)] == ["xmr"]
+    assert hash(read) == hash(adapt.to_bridge_terms(terms))
+
+
 def test_lists_only_the_bridge_assets_this_version_knows() -> None:
     terms = {
         "assets": [
@@ -373,8 +463,12 @@ def test_reads_an_addresss_points_as_decimal_strings() -> None:
         "eligibleVolumeUsd": "12000.5",
         "bonusVolumeUsd": "0",
         "pointsPerUsd": "1.1",
+        "formulaLabel": "example",
         "lastOrderAt": None,
     }
+    # A label that is not a non-empty string is not stated.
+    assert adapt.to_points_balance({**wire, "formula": {"pointsPerUsd": 1.1, "label": ""}}).formula_label is None
+    assert adapt.to_points_balance({**wire, "formula": {"pointsPerUsd": 1.1}}).formula_label is None
     # Dollar volumes are rounded to the cent, half away from zero; points stay exact.
     rounded = adapt.to_points_balance(
         {**wire, "volumeUsd": 12500.755, "eligibleOrderVolumeUsd": 0.004, "bonusVolumeUsd": 2.005, "wagyu": 1e-7}

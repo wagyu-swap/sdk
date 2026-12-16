@@ -33,7 +33,7 @@ import {
 } from './errors.ts';
 import type { ApiErrorCode } from './generated/operations.ts';
 import type { SiteNotice } from './model.ts';
-import type { Bridges, Orders, PagePromise, Points, Stats, Swaps } from './resources.ts';
+import type { Bridges, Nodes, Orders, PagePromise, Points, Stats, Swaps } from './resources.ts';
 import { anySignal } from './sleep.ts';
 import type { Call, OperationId, RequestOptions, WagyuOptions } from './transport.ts';
 
@@ -173,6 +173,8 @@ export interface WagyuEffectClient {
   readonly points: EffectResource<Wagyu['points']>;
   /** Protocol statistics. */
   readonly stats: EffectResource<Wagyu['stats']>;
+  /** Monero nodes for a self-custody wallet. */
+  readonly nodes: EffectResource<Wagyu['nodes']>;
   /** The site-wide notice, or `null`. */
   notice(options?: RequestOptions): Effect.Effect<SiteNotice | null, WagyuFailure>;
   /** The API's raw JSON responses, without the SDK's model. The result is `unknown` on purpose, as in {@link Wagyu}. */
@@ -222,6 +224,7 @@ function effectBridges(bridges: Bridges): EffectResource<Bridges> {
     quote: (request, options) => attempt((signal) => bridges.quote(request, withSignal(options, signal))),
     create: (request, options) => attempt((signal) => bridges.create(request, withSignal(options, signal))),
     assets: (options) => attempt((signal) => bridges.assets(withSignal(options, signal))),
+    terms: (options) => attempt((signal) => bridges.terms(withSignal(options, signal))),
     recent: (options) => attempt((signal) => bridges.recent(withSignal(options, signal))),
   };
 }
@@ -260,6 +263,12 @@ function effectStats(stats: Stats): EffectResource<Stats> {
   };
 }
 
+function effectNodes(nodes: Nodes): EffectResource<Nodes> {
+  return {
+    list: (options) => attempt((signal) => nodes.list(withSignal(options, signal))),
+  };
+}
+
 /** Creates a client for this entry point, with the same settings as {@link Wagyu}. */
 export function make(options: WagyuOptions = {}): WagyuEffectClient {
   const wagyu = new Wagyu(options);
@@ -269,6 +278,7 @@ export function make(options: WagyuOptions = {}): WagyuEffectClient {
     orders: effectOrders(wagyu.orders),
     points: effectPoints(wagyu.points),
     stats: effectStats(wagyu.stats),
+    nodes: effectNodes(wagyu.nodes),
     notice: (requestOptions) => attempt((signal) => wagyu.notice(withSignal(requestOptions, signal))),
     raw: {
       request: (operation, call, requestOptions) =>

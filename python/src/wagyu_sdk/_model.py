@@ -34,6 +34,21 @@ class Asset(Model):
     """How many decimal places the token has: an integer from 0 to 255."""
 
 
+class AssetRef(Model):
+    """An asset as a response names it: its chain and token always, its symbol and decimals when the response states
+    them (None otherwise). It names the asset without an amount, so it is there even when no amount is: pass
+    `(asset_ref.chain_id, asset_ref.token)` as `from_` or `to` to `wagyu.swaps.quote`."""
+
+    chain_id: int
+    """The chain's id (see `CHAINS`)."""
+    token: str
+    """The token's contract address, or the chain's native token id."""
+    symbol: str | None
+    """The token's symbol, such as `"USDC"`, or None when the response does not state it."""
+    decimals: int | None
+    """How many decimal places the token has (an integer from 0 to 255), or None when not stated or not one."""
+
+
 class Amount(Model):
     """An exact amount of an asset."""
 
@@ -413,6 +428,10 @@ class SwapDetails(Model):
     receive; `quoted_to` and `received` are its own too). Until a deposit arrives, the quote's output for the amount
     asked; once a deposit of another amount arrives (more or less than asked), the API's estimate for what actually
     arrived. An estimate until the order completes: then `received` is what was paid."""
+    to_asset: AssetRef | None
+    """The asset the order pays out, as it names it: there even when `to` is None because the order states no expected
+    output yet, so check it before paying. None only when the order does not name the asset's chain and token. On a
+    payout in another token than quoted, `received` names the token actually paid."""
     quoted_to: Amount | None
     """What the original quote promised for the amount asked. Differs from `to` only once a deposit of another amount
     has arrived: compare `deposit.amount` (asked) with `deposit.arrived`."""
@@ -496,6 +515,33 @@ CreatedOrder = CreatedSwapOrder | CreatedBridgeOrder
 """An order as returned by `create`, with `session_id`."""
 
 
+class RefundAddressSetSwapOrder(SwapOrder):
+    """A swap order as `wagyu.orders.set_refund_address` returns it: read back after the write, with the address the
+    API's answer to the write echoed."""
+
+    saved_refund_address: str | None
+    """The refund address as the API's answer to the write echoed it: what it saved. None when the answer does not
+    state it as a string. `refund_address` is the order's own, as read back after the write."""
+
+
+class RefundAddressSetBridgeOrder(BridgeOrder):
+    """A bridge order as `wagyu.orders.set_refund_address` returns it, with `saved_refund_address`."""
+
+    saved_refund_address: str | None
+    """As `RefundAddressSetSwapOrder.saved_refund_address`."""
+
+
+class RefundAddressSetCoinflipOrder(CoinflipOrder):
+    """A coinflip table as `wagyu.orders.set_refund_address` returns it, with `saved_refund_address`."""
+
+    saved_refund_address: str | None
+    """As `RefundAddressSetSwapOrder.saved_refund_address`."""
+
+
+RefundAddressSetOrder = RefundAddressSetSwapOrder | RefundAddressSetBridgeOrder | RefundAddressSetCoinflipOrder
+"""An order as `wagyu.orders.set_refund_address` returns it: the order read back, with `saved_refund_address`."""
+
+
 class OrderSummary(Model):
     """An order in a list, with the fields lists include. Read the order with `wagyu.orders.get` for the rest. A list
     leaves out an order of a product this SDK version does not know."""
@@ -530,6 +576,9 @@ class OrderSummary(Model):
     to: Amount | None
     """The quote's output for the amount asked, when the list states its asset. Lists don't state revisions: once a
     deposit of another amount arrives, `wagyu.orders.get` has the revised `swap.to`."""
+    to_asset: AssetRef | None
+    """The asset the order pays out, when the list names its chain and token: there even when `to` is None because the
+    row states no expected output."""
     transactions: tuple[Transaction, ...]
     """The deposit and payout transactions the list states, with their explorer links."""
     expires_at: str | None
@@ -558,6 +607,15 @@ class QuoteDelivery(Model):
     """The delivery windows, in seconds, shortest first: pass one as `delivery_window_seconds` to
     `wagyu.swaps.create`. They do not overlap: each pays between the one before it and itself, the first from 0, so
     `[900, 1800]` means 0-15 min and 15-30 min."""
+
+
+class QuoteFeeParts(Model):
+    """A bridge quote's fee in its two parts, each in the asset sent."""
+
+    flat: Amount | None
+    """The flat fee (a withdrawal's), or None when the quote does not state it as an atomic amount."""
+    percent: Amount | None
+    """The fee at the percentage rate (`fee_bps`), or None when the quote does not state it as an atomic amount."""
 
 
 class Quote(Model):
@@ -593,6 +651,9 @@ class Quote(Model):
     delivery: QuoteDelivery | None
     """The payout delays a create on this route may choose, or None when it pays as soon as it can. Toward a token, only
     on a quote with shares (see `SwapPayoutDelivery.split_windows_seconds`)."""
+    fee_parts: QuoteFeeParts | None
+    """A bridge quote's fee in its two parts, as the API states them: the flat fee and the part at the percentage rate
+    (`fee_bps`), next to the whole fee in `fees`. None on a swap quote, whose fees are in `fees`."""
 
 
 class Token(Asset):
@@ -787,6 +848,40 @@ class BridgeAsset(Model):
     """The wrapped token back to the coin."""
 
 
+class BridgeTerms(Model):
+    """The bridge's terms, as `wagyu.bridges.terms` returns them: the fee rates and minimums the API states, and every
+    asset this SDK version knows, open or closed. Asset keys are lower-case, as `wagyu.bridges.quote` and `create` take
+    them."""
+
+    deposit_fee_bps: int | float
+    """The deposit fee rate, in basis points: the coin to its wrapped token."""
+    withdrawal_fee_bps: int | float
+    """The withdrawal fee rate, in basis points: the wrapped token back to the coin."""
+    withdrawal_flat_fees: dict[str, str]
+    """The flat fee on a withdrawal, per asset key, as a decimal string in the coin's units. Lists every key the API
+    states, including assets this SDK version does not know. Read it; do not change it."""
+    minimums: dict[str, str]
+    """The smallest amount sent, per asset key, as a decimal string in the coin's units: a floor on the gross amount,
+    from which the fees are taken. Lists every key the API states, including assets this SDK version does not know.
+    Read it; do not change it."""
+    assets: tuple[BridgeAsset, ...]
+    """Every bridge asset the API lists that this SDK version knows, including those closed in both directions: read
+    `deposit.enabled` and `withdrawal.enabled` before offering one. `wagyu.bridges.assets()` lists the open ones
+    only."""
+
+    def __hash__(self) -> int:
+        # The per-asset tables are dicts, which do not hash: their items do.
+        return hash(
+            (
+                self.deposit_fee_bps,
+                self.withdrawal_fee_bps,
+                tuple(self.withdrawal_flat_fees.items()),
+                tuple(self.minimums.items()),
+                self.assets,
+            )
+        )
+
+
 class PointsBalance(Model):
     """An address's Wagyu points balance, as `wagyu.points.get` returns it. Points are decimal strings, exact; dollar
     amounts are decimal strings rounded to the cent."""
@@ -807,6 +902,8 @@ class PointsBalance(Model):
     """Volume credited by a bonus, in US dollars, rounded to the cent."""
     points_per_usd: str
     """Points earned per US dollar of eligible volume."""
+    formula_label: str | None
+    """The points formula's label, as the API words it, or None when the response does not state it."""
     last_order_at: str | None
     """When the address's last order was made, or None."""
 
@@ -829,6 +926,9 @@ class LeaderboardEntry(Model):
     """The part of `volume_usd` that earns points, rounded to the cent."""
     bonus_volume_usd: str
     """Volume credited by a bonus, in US dollars, rounded to the cent."""
+    total_volume: str | None
+    """The row's `totalVolume`, exactly as the API states it (a decimal string, not rounded), or None when it does not
+    state a number. The API does not document its unit: do not take it for `volume_usd`."""
     last_order_at: str | None
     """When the address's last order was made, or None."""
 
@@ -859,6 +959,9 @@ class RecentOrder(Model):
 
     key: str
     """Opaque row key, stable across polls: use it to tell rows apart. Not an order id: it opens no order."""
+    status: OrderStatus | None
+    """The row's status, as the feed states it: `completed` today, the only status the feeds list. None for a status
+    this SDK version does not know."""
     from_: RecentSide = Field(alias="from")
     """What was sent."""
     to: RecentSide

@@ -18,6 +18,7 @@ are in the TypeScript SDK only: `orders.watch`, `wait` and `deposit` poll.
 from ._async_client import (
     AssetInput,
     AsyncBridges,
+    AsyncNodes,
     AsyncOrders,
     AsyncPoints,
     AsyncRaw,
@@ -43,7 +44,7 @@ from ._errors import (
 from ._model import PayeeShare
 from ._operations import API_ERROR_CODES, DEFAULT_BASE_URL, ApiErrorCode, OperationId
 from ._payees import equal_shares
-from ._sync_client import Bridges, Orders, Points, Raw, Stats, Swaps, Wagyu
+from ._sync_client import Bridges, Nodes, Orders, Points, Raw, Stats, Swaps, Wagyu
 from ._units import format_units, parse_units
 
 __all__ = [
@@ -55,6 +56,7 @@ __all__ = [
     "ApiErrorCode",
     "AssetInput",
     "AsyncBridges",
+    "AsyncNodes",
     "AsyncOrders",
     "AsyncPoints",
     "AsyncRaw",
@@ -64,6 +66,7 @@ __all__ = [
     "Bridges",
     "Chain",
     "LogLevel",
+    "Nodes",
     "OperationId",
     "OrderRef",
     "Orders",

@@ -56,6 +56,7 @@ export type {
   BridgeQuoteRequest,
   Bridges,
   ListQuery,
+  Nodes,
   OrderListQuery,
   OrderReviewInput,
   Orders,

@@ -191,7 +191,25 @@ describe('the Effect entry point', () => {
       }),
     );
     const points = await Effect.runPromise(make({ fetch: api.fetch }).points.get('a1'));
-    expect(points).toMatchObject({ address: 'a1', total: '1.5', rank: null });
+    expect(points).toMatchObject({ address: 'a1', total: '1.5', rank: null, formulaLabel: 'example' });
+  });
+
+  it('lists the nodes and reads the bridge terms', async () => {
+    const terms = {
+      fees: {
+        depositFeeRate: 0,
+        withdrawalFeeRate: 0.02,
+        withdrawalFlat: {},
+        withdrawalFlatXmr: 0,
+        withdrawalFlatTrx: 0,
+      },
+      assets: [{ key: 'xmr', deposit: false, withdraw: false }],
+    };
+    const api = fakeApi(json({ nodes: ['node-1.example.test:18089'] }), json(terms));
+    const wagyu = make({ fetch: api.fetch });
+    await expect(Effect.runPromise(wagyu.nodes.list())).resolves.toEqual(['node-1.example.test:18089']);
+    const read = await Effect.runPromise(wagyu.bridges.terms());
+    expect(read).toMatchObject({ withdrawalFeeBps: 200, assets: [{ key: 'xmr', deposit: { enabled: false } }] });
   });
 
   it('fails an owner write whose read-back fails with a WagyuSdkError, not a retryable error', async () => {

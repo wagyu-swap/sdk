@@ -28,6 +28,22 @@ export interface Amount {
 }
 
 /**
+ * An asset as a response names it: its chain and token always, its symbol and decimals when the response states them
+ * (`null` otherwise). It names the asset without an amount, so it is there even when no amount is: pass it as `from`
+ * or `to` to `wagyu.swaps.quote` (it is an {@link AssetInput}).
+ */
+export interface AssetRef {
+  /** The chain's id (see `CHAINS`). */
+  readonly chainId: number;
+  /** The token's contract address, or the chain's native token id. */
+  readonly token: string;
+  /** The token's symbol, such as `'USDC'`, or `null` when the response does not state it. */
+  readonly symbol: string | null;
+  /** How many decimal places the token has (an integer from 0 to 255), or `null` when not stated or not one. */
+  readonly decimals: number | null;
+}
+
+/**
  * An asset in a request:
  *
  * - a coin, by its symbol: `'BTC'`, `'XMR'`, `'ETH'` (on Ethereum), `'SOL'`, `'TRX'`, `'BNB'`, `'HYPE'`;
@@ -426,6 +442,12 @@ export interface SwapOrder extends OrderBase {
      */
     readonly to: Amount | null;
     /**
+     * The asset the order pays out, as it names it: there even when `to` is `null` because the order states no
+     * expected output yet, so check it before paying. `null` only when the order does not name the asset's chain and
+     * token. On a payout in another token than quoted, `received` names the token actually paid.
+     */
+    readonly toAsset: AssetRef | null;
+    /**
      * What the original quote promised for the amount asked. Differs from `to` only once a deposit of another amount
      * has arrived: compare `deposit.amount` (asked) with `deposit.arrived`.
      */
@@ -479,6 +501,18 @@ export type Order = SwapOrder | BridgeOrder | CoinflipOrder;
 export type CreatedOrder = Order & { readonly sessionId: string };
 
 /**
+ * An order as `wagyu.orders.setRefundAddress` returns it: the order read back after the write, with the address the
+ * API's answer to the write echoed.
+ */
+export type RefundAddressSetOrder = Order & {
+  /**
+   * The refund address as the API's answer to the write echoed it: what it saved. `null` when the answer does not state
+   * it as a string. `refundAddress` is the order's own, as read back after the write.
+   */
+  readonly savedRefundAddress: string | null;
+};
+
+/**
  * An order in a list, with the fields lists include. Read the order with `wagyu.orders.get` for the rest. A list leaves
  * out an order of a product this SDK version does not know.
  */
@@ -521,6 +555,11 @@ export interface OrderSummary {
    * deposit of another amount arrives, `wagyu.orders.get` has the revised `swap.to`.
    */
   readonly to: Amount | null;
+  /**
+   * The asset the order pays out, when the list names its chain and token: there even when `to` is `null` because
+   * the row states no expected output.
+   */
+  readonly toAsset: AssetRef | null;
   /** The deposit and payout transactions the list states, with their explorer links. */
   readonly transactions: readonly Transaction[];
   /** When the deposit window closes, when stated. */
@@ -596,6 +635,19 @@ export interface Quote {
    * on a quote with shares (see {@link SwapPayoutDelivery.splitWindowsSeconds}).
    */
   readonly delivery: QuoteDelivery | null;
+  /**
+   * A bridge quote's fee in its two parts, as the API states them: the flat fee and the part at the percentage rate
+   * (`feeBps`), next to the whole fee in `fees`. `null` on a swap quote, whose fees are in `fees`.
+   */
+  readonly feeParts: QuoteFeeParts | null;
+}
+
+/** A bridge quote's fee in its two parts, each in the asset sent. */
+export interface QuoteFeeParts {
+  /** The flat fee (a withdrawal's), or `null` when the quote does not state it as an atomic amount. */
+  readonly flat: Amount | null;
+  /** The fee at the percentage rate (`feeBps`), or `null` when the quote does not state it as an atomic amount. */
+  readonly percent: Amount | null;
 }
 
 /** A token the API can swap. */
@@ -752,6 +804,32 @@ export interface BridgeAsset {
 }
 
 /**
+ * The bridge's terms, as `wagyu.bridges.terms` returns them: the fee rates and minimums the API states, and every asset
+ * this SDK version knows, open or closed. Asset keys are lower-case, as `wagyu.bridges.quote` and `create` take them.
+ */
+export interface BridgeTerms {
+  /** The deposit fee rate, in basis points: the coin to its wrapped token. */
+  readonly depositFeeBps: number;
+  /** The withdrawal fee rate, in basis points: the wrapped token back to the coin. */
+  readonly withdrawalFeeBps: number;
+  /**
+   * The flat fee on a withdrawal, per asset key, as a decimal string in the coin's units. Lists every key the API
+   * states, including assets this SDK version does not know.
+   */
+  readonly withdrawalFlatFees: Readonly<Record<string, string>>;
+  /**
+   * The smallest amount sent, per asset key, as a decimal string in the coin's units: a floor on the gross amount, from
+   * which the fees are taken. Lists every key the API states, including assets this SDK version does not know.
+   */
+  readonly minimums: Readonly<Record<string, string>>;
+  /**
+   * Every bridge asset the API lists that this SDK version knows, including those closed in both directions: read
+   * `deposit.enabled` and `withdrawal.enabled` before offering one. `wagyu.bridges.assets()` lists the open ones only.
+   */
+  readonly assets: readonly BridgeAsset[];
+}
+
+/**
  * An address's Wagyu points balance, as `wagyu.points.get` returns it. Points are decimal strings, exact; dollar
  * amounts are decimal strings rounded to the cent.
  */
@@ -772,6 +850,8 @@ export interface PointsBalance {
   readonly bonusVolumeUsd: string;
   /** Points earned per US dollar of eligible volume. */
   readonly pointsPerUsd: string;
+  /** The points formula's label, as the API words it, or `null` when the response does not state it. */
+  readonly formulaLabel: string | null;
   /** When the address's last order was made, or `null`. */
   readonly lastOrderAt: string | null;
 }
@@ -795,6 +875,11 @@ export interface LeaderboardEntry {
   readonly eligibleVolumeUsd: string;
   /** Volume credited by a bonus, in US dollars, rounded to the cent. */
   readonly bonusVolumeUsd: string;
+  /**
+   * The row's `totalVolume`, exactly as the API states it (a decimal string, not rounded), or `null` when it does not
+   * state a number. The API does not document its unit: do not take it for `volumeUsd`.
+   */
+  readonly totalVolume: string | null;
   /** When the address's last order was made, or `null`. */
   readonly lastOrderAt: string | null;
 }
@@ -818,6 +903,11 @@ export interface RecentSide {
 export interface RecentOrder {
   /** Opaque row key, stable across polls: use it to tell rows apart. Not an order id: it opens no order. */
   readonly key: string;
+  /**
+   * The row's status, as the feed states it: `completed` today, the only status the feeds list. `null` for a status
+   * this SDK version does not know.
+   */
+  readonly status: OrderStatus | null;
   /** What was sent. */
   readonly from: RecentSide;
   /** What was paid out. */

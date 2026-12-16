@@ -80,13 +80,14 @@ export function bridgeAssetKey(asset: string): BridgeAssetKey {
 
 /**
  * A bridge asset's coin and its wrapped token on Hyperliquid (in the coin's units), or `undefined` for a key this SDK
- * version does not know: its decimals are never guessed. `wrappedSymbol` overrides the wrapped token's symbol when the
- * API states it.
+ * version does not know: its decimals are never guessed. Keys match in any case (`XMR` is `xmr`). `wrappedSymbol`
+ * overrides the wrapped token's symbol when the API states it.
  */
 export function bridgeAssets(
-  key: string,
+  asset: string,
   wrappedSymbol?: string | null,
 ): { native: Asset; wrapped: Asset } | undefined {
+  const key = asset.trim().toLowerCase();
   const chainId = BRIDGE_NATIVE.get(key);
   const native = chainId === undefined ? undefined : nativeAsset(chainId);
   if (native === undefined) return undefined;

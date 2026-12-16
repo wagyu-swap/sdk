@@ -73,7 +73,8 @@ done = wagyu.orders.wait(order, max_wait=3600)
   (`{ id, recipient }`) shows its own payment only: no deposit, no amounts asked or sent, `shareBps` null.
 - `deposit` (with `arrived`: what arrived so far), `recipient`, `transactions` (`deposit` / `payout` / `refund`, with
   `explorerUrl`), `fees` + `feeTotalUsd`, `rewards` (Wagyu points). `swap.to` is revised to what actually arrived
-  (`swap.quotedTo` keeps the quote).
+  (`swap.quotedTo` keeps the quote). `swap.toAsset` names the asset paid out even when `swap.to` is `null`: check it
+  before paying a created swap.
 - `refundRecovery`: a refund the order needs or is making (`type`, `phase`, `chainId`, `amount`, `suggestedAddress`,
   `destination`). While `phase` is `address_required`, `nextAction` is `refund_address`: ask for an address on
   `refundRecovery.chainId` and pass it to `orders.setRefundAddress(order, address)`. `suggestedAddress` is only a
@@ -118,14 +119,14 @@ done = wagyu.orders.wait(order, max_wait=3600)
 - **Points:** `const balance = await wagyu.points.get(address)`: `balance.total`, `balance.rank`, `balance.orderCount`,
   volume (decimal strings, dollars rounded to the cent).
 - **Public data:** `wagyu.points.leaderboard({ limit })`, `wagyu.swaps.recent()`, `wagyu.bridges.recent()`,
-  `wagyu.swaps.routeStats()` (each route's `from` and `to` go straight into `swaps.quote`), `wagyu.stats.daily({ days })`.
+  `wagyu.swaps.routeStats()` (each route's `from` and `to` go straight into `swaps.quote`), `wagyu.stats.daily({ days })`,
+  `wagyu.nodes.list()` (Monero nodes for a self-custody wallet, in order of priority; none is promised up).
   A `RecentOrder.key` is a row key, not an order id: never pass it to `orders.get`. Reviews:
   `wagyu.orders.review(order)` and `wagyu.orders.setReview(order, { speed, rate, experience, comment? })`.
 - **Realtime (TypeScript only):** `wagyu.orders.watch(order, { realtime: true })` (also `wait` and `deposit`) follows an
   owned order over a WebSocket, with polling continuing underneath. A read-only `{ id, recipient }` or a runtime without
   a WebSocket polls; in an edge function that ends with its request, leave `realtime` off.
-- **Raw-only:** coinflip tables (approved integrations only, schema still changing) and `listNodes` (wallet node list)
-  have no model: `wagyu.raw.request(operationId)` returns `unknown`. A coinflip order still reads through `orders.get`.
+- **Raw-only:** coinflip tables (approved integrations only, schema still changing) have no model: `wagyu.raw.request(operationId)` returns `unknown`. A coinflip order still reads through `orders.get`.
 
 ## Bridge inventory (market makers)
 
@@ -134,8 +135,9 @@ done = wagyu.orders.wait(order, max_wait=3600)
 - Wrapped token → coin: `direction: 'withdraw'`, `recipient: moneroAddress`; `await wagyu.orders.deposit(order,
   { maxWait })` returns the Hyperliquid address to send the tokens to. The address can take a moment to be ready; the
   helper throws if the order ended or expired, or if `maxWait` passes first.
-- Bridge asset keys come from `wagyu.bridges.assets()` (today `'xmr'`). A key this SDK version doesn't know throws a
-  `TypeError`.
+- Bridge asset keys come from `wagyu.bridges.assets()` (today `'xmr'`), in any case. A key this SDK version doesn't
+  know throws a `TypeError`. `wagyu.bridges.terms()` also lists the closed assets, with the fee rates, flat withdrawal
+  fees and minimums per key; a bridge quote's `feeParts` states its flat and percentage fees apart.
 - Fees follow the address the tokens actually come from. A market maker's fee waiver applies only when one address
   sends all the tokens of a withdrawal. `wagyu.bridges.quote({ ..., senderAddress })` shows that address's fee first.
 

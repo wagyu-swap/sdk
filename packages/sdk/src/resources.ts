@@ -2,17 +2,20 @@ import { accessCall, type OrderRef, type OwnedOrderRef, type OwnerAccess } from 
 import {
   toBridgeAssets,
   toBridgeQuote,
+  toBridgeTerms,
   toCreatedBridge,
   toCreatedSwap,
   toDailyStats,
   toFillPage,
   toLeaderboard,
+  toNodes,
   toOrder,
   toOrderPage,
   toOrderReview,
   toPointsBalance,
   toRecentOrders,
   toRouteStats,
+  toSavedRefundAddress,
   toSwapAssets,
   toSwapQuote,
   toSwapTerms,
@@ -39,6 +42,7 @@ import type {
   Asset,
   AssetInput,
   BridgeAsset,
+  BridgeTerms,
   CreatedOrder,
   DailyStats,
   Deposit,
@@ -52,6 +56,7 @@ import type {
   PointsBalance,
   Quote,
   RecentOrder,
+  RefundAddressSetOrder,
   RouteStats,
   SwapChain,
   SwapTerms,
@@ -654,11 +659,27 @@ export class Bridges {
   }
 
   /**
-   * The bridge's assets: each coin, its wrapped token, and the fees and minimums in each direction. Lists only the
-   * assets this SDK version knows.
+   * The bridge's assets that are open in one direction at least: each coin, its wrapped token, and the fees and
+   * minimums in each direction. Lists only the assets this SDK version knows. `terms` lists the closed ones too.
    */
   async assets(options?: RequestOptions): Promise<BridgeAsset[]> {
     return this.#transport.read('getBridgeTerms', toBridgeAssets, {}, options);
+  }
+
+  /**
+   * The bridge's terms: the deposit and withdrawal fee rates, the flat withdrawal fee and the minimum of each asset key
+   * the API states, and every asset this SDK version knows, open or closed (`deposit.enabled`, `withdrawal.enabled`).
+   * Asset keys are lower-case, whatever case the API answers in. Retried on outages and rate limits.
+   *
+   * @example
+   * ```ts
+   * const terms = await wagyu.bridges.terms();
+   * const xmr = terms.assets.find((asset) => asset.key === 'xmr');
+   * if (xmr && !xmr.withdrawal.enabled) console.log('withdrawals closed; flat fee', terms.withdrawalFlatFees.xmr);
+   * ```
+   */
+  async terms(options?: RequestOptions): Promise<BridgeTerms> {
+    return this.#transport.read('getBridgeTerms', toBridgeTerms, {}, options);
   }
 
   /**
@@ -732,6 +753,31 @@ export class Points {
     options?: RequestOptions,
   ): Promise<LeaderboardEntry[]> {
     return this.#transport.read('getPointsLeaderboard', toLeaderboard, { query: { limit: query?.limit } }, options);
+  }
+}
+
+/** Monero nodes for a self-custody wallet. */
+export class Nodes {
+  readonly #transport: Transport;
+
+  /** @internal */
+  constructor(transport: Transport) {
+    this.#transport = transport;
+  }
+
+  /**
+   * The monerod endpoints the API recommends, in order of priority, each as `host:port` or a full URL. Nothing says
+   * they are up: try them in order and fail over to the next. Public: no session needed. Retried on outages and rate
+   * limits.
+   *
+   * @example
+   * ```ts
+   * const [first, ...fallbacks] = await wagyu.nodes.list();
+   * ```
+   * @throws WagyuApiError when the API refuses the read; WagyuConnectionError when no response arrives.
+   */
+  async list(options?: RequestOptions): Promise<string[]> {
+    return this.#transport.read('listNodes', toNodes, {}, options);
   }
 }
 
@@ -934,6 +980,9 @@ export class Orders {
    * the address again) whose message says the address was saved; read the order later with `get`. An abort through
    * `signal` rejects with the signal's reason, as everywhere in the SDK.
    *
+   * The order also carries `savedRefundAddress`: the address as the API's answer to the write echoed it, which is
+   * what it saved.
+   *
    * That error covers the read-back only. When the write itself gets no definitive answer (a timeout, a connection
    * error, a 5xx), it may still have been applied: before sending it again, read the order with `get` and check
    * `nextAction` and `refundRecovery`.
@@ -942,17 +991,28 @@ export class Orders {
    * ```ts
    * if (order.nextAction === 'refund_address' && order.refundRecovery) {
    *   const updated = await wagyu.orders.setRefundAddress(order, refundAddress);
-   *   console.log(updated.nextAction, updated.refundRecovery?.phase);
+   *   console.log(updated.savedRefundAddress, updated.nextAction, updated.refundRecovery?.phase);
    * }
    * ```
    */
-  async setRefundAddress(order: OwnedOrderRef, address: string, options?: RequestOptions): Promise<Order> {
-    await this.#transport.send(
+  async setRefundAddress(
+    order: OwnedOrderRef,
+    address: string,
+    options?: RequestOptions,
+  ): Promise<RefundAddressSetOrder> {
+    const answer = await this.#transport.send(
       'submitRefundAddress',
       { path: { id: order.id }, body: { refundAddress: address }, sessionId: order.sessionId },
       options,
     );
-    return this.#readBack(order, 'submitRefundAddress', `the refund address of ${order.id} was saved`, options);
+    const savedRefundAddress = toSavedRefundAddress(answer);
+    const updated = await this.#readBack(
+      order,
+      'submitRefundAddress',
+      `the refund address of ${order.id} was saved`,
+      options,
+    );
+    return { ...updated, savedRefundAddress };
   }
 
   /**

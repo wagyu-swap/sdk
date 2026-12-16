@@ -454,14 +454,13 @@ async def test_the_async_client_sends_the_same_request(api: FakeApi) -> None:
 
 
 # Operations the SDK deliberately leaves to `wagyu.raw.request`: the coinflip tables (a first-party product whose schema
-# still changes) and the node list (no caller). Identical to RAW_ONLY in the TypeScript suite.
+# still changes). Identical to RAW_ONLY in the TypeScript suite.
 RAW_ONLY = {
     "cashOutCoinflip",
     "coinflipPresence",
     "createCoinflipOrder",
     "getCoinflipTerms",
     "getRecentCoinflipRounds",
-    "listNodes",
     "placeCoinflipBet",
     "reopenCoinflip",
     "resolveCoinflip",

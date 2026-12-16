@@ -260,6 +260,30 @@ def test_a_write_returns_the_order(api: FakeApi) -> None:
     assert [r.method for r in api.requests] == ["PUT", "GET"]
 
 
+def test_set_refund_address_exposes_the_address_the_answer_echoes_next_to_the_order_read_back(api: FakeApi) -> None:
+    api.queue(
+        respond({"ok": True, "refundAddress": "bc1qrefund"}),
+        respond(wire("swap-processing-confirming")),
+        respond({"ok": True}),
+        respond(wire("swap-processing-confirming")),
+    )
+    wagyu = Wagyu(http_client=api.client())
+    order = wagyu.orders.set_refund_address("SW1", "bc1qrefund", session_id="s")
+    assert isinstance(order, SwapOrder)
+    assert (order.saved_refund_address, order.id, order.status) == ("bc1qrefund", "SWPROCESSI", "processing")
+    # An answer that does not echo it states none.
+    assert wagyu.orders.set_refund_address("SW1", "bc1qrefund", session_id="s").saved_refund_address is None
+
+
+def test_a_create_whose_response_is_not_a_swap_fails_and_still_names_the_order_it_created(api: FakeApi) -> None:
+    created = {**wire("swap-awaiting"), "sessionId": "owner-session", "product": "bridge"}
+    api.queue(respond(created))
+    with pytest.raises(WagyuResponseValidationError) as caught:
+        Wagyu(http_client=api.client()).swaps.create("BTC", "XMR", amount="0.01", recipient="4A")
+    assert caught.value.operation == "createSwapOrder"
+    assert (caught.value.created_order_id, caught.value.created_session_id) == (created["orderId"], "owner-session")
+
+
 Write = Callable[..., Any]
 
 WRITES: list[tuple[str, Write, str, str]] = [
@@ -544,6 +568,7 @@ def test_reads_an_addresss_points_from_the_public_route_without_a_session(api: F
     points = Wagyu(http_client=api.client()).points.get("0x8a1c00000000000000000000000000000000b1d9")
     assert (points.total, points.rank, points.order_count, points.eligible_volume_usd) == ("2750.25", 12, 3, "2400.5")
     assert (points.volume_usd, points.bonus_volume_usd, points.points_per_usd) == ("2500", "100", "1")
+    assert points.formula_label == "example"
     assert points.last_order_at == "2026-11-27T12:00:00.000Z"
     assert api.requests[0].method == "GET"
     assert api.requests[0].url.path == "/v2/points/0x8a1c00000000000000000000000000000000b1d9"

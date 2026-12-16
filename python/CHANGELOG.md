@@ -3,6 +3,34 @@
 From 1.2.0, the Python SDK has the version number of the `@wagyu-swap/sdk` release whose model and methods it has.
 1.0.0 has those of `@wagyu-swap/sdk` 1.1.0.
 
+## 1.9.0
+
+The model and methods of `@wagyu-swap/sdk` 1.9.0: what the API already returns, read into the model instead of dropped.
+Every change adds a field or a method: nothing existing changes shape.
+
+- `SwapOrder.swap.to_asset` and `OrderSummary.to_asset` (`AssetRef`: `chain_id`, `token`, `symbol`, `decimals`): the
+  asset the order pays out, named even when it states no expected output yet (`swap.to` and `to` are then None, never a
+  zero amount). `symbol` and `decimals` are None when the response does not state them. Check it before paying a
+  created swap.
+- `swaps.create` reads the response's `product`: a response that is not a swap raises `WagyuResponseValidationError`
+  (its `created_order_id` and `created_session_id` name the order), instead of being typed as a swap.
+- `wagyu.nodes.list()`: the Monero nodes the API recommends for a self-custody wallet (`GET /v2/nodes`), in order of
+  priority. `listNodes` is no longer raw-only.
+- `bridges.terms()` (`BridgeTerms`): the deposit and withdrawal fee rates in basis points, the flat withdrawal fee and
+  the minimum of each asset key the API states (`withdrawal_flat_fees`, `minimums`, as decimal strings), and every
+  asset this SDK version knows, closed ones included (`deposit.enabled`, `withdrawal.enabled`). `bridges.assets()`
+  still lists the open ones only.
+- Bridge asset keys match in any case (`XMR` is `xmr`) wherever the API states one: terms, quotes and orders.
+- `Quote.fee_parts` (`flat`, `percent`): a bridge quote's flat fee and its fee at the percentage rate, as the API
+  states them, in the asset sent. None on a swap quote.
+- `PointsBalance.formula_label`: the points formula's label.
+- `RecentOrder.status`: the row's status (`completed`; None for a status this version does not know).
+- `LeaderboardEntry.total_volume`: the row's `totalVolume`, as an exact decimal string. The API does not document its
+  unit: it is not `volume_usd`.
+- `orders.set_refund_address` returns the order read back with `saved_refund_address`: the refund address the API's
+  answer to the write echoed (`RefundAddressSetSwapOrder`, `RefundAddressSetBridgeOrder` or
+  `RefundAddressSetCoinflipOrder`).
+
 ## 1.8.0
 
 The model and methods of `@wagyu-swap/sdk` 1.8.0: auto-delete, and where a delivery window starts.

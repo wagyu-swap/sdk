@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from decimal import Decimal
@@ -45,6 +46,7 @@ from ._errors import WagyuApiError, WagyuDepositAddressError, WagyuError, WagyuR
 from ._model import (
     Asset,
     BridgeAsset,
+    BridgeTerms,
     CreatedBridgeOrder,
     CreatedSwapOrder,
     DailyStats,
@@ -58,6 +60,7 @@ from ._model import (
     Quote,
     ReadyDeposit,
     RecentOrder,
+    RefundAddressSetOrder,
     RouteStats,
     SiteNotice,
     SwapAssets,
@@ -575,11 +578,27 @@ class Bridges:
         return order
 
     def assets(self, *, options: RequestOptions | None = None) -> list[BridgeAsset]:
-        """The bridge's assets: each coin, its wrapped token, and the fees and minimums in each direction.
+        """The bridge's assets that are open in one direction at least: each coin, its wrapped token, and the fees and
+        minimums in each direction.
 
-        Lists only the assets this SDK version knows."""
+        Lists only the assets this SDK version knows. `terms` lists the closed ones too."""
         reply = self._transport.exchange("getBridgeTerms", options=options)
         return translate("getBridgeTerms", adapt.to_bridge_assets, reply)
+
+    def terms(self, *, options: RequestOptions | None = None) -> BridgeTerms:
+        """The bridge's terms: the deposit and withdrawal fee rates, the flat withdrawal fee and the minimum of each
+        asset key the API states, and every asset this SDK version knows, open or closed (`deposit.enabled`,
+        `withdrawal.enabled`). Asset keys are lower-case, whatever case the API answers in. Retried on rate limits and
+        outages.
+
+        Example:
+            terms = wagyu.bridges.terms()
+            xmr = next((asset for asset in terms.assets if asset.key == "xmr"), None)
+            if xmr and not xmr.withdrawal.enabled:
+                print("withdrawals closed; flat fee", terms.withdrawal_flat_fees.get("xmr"))
+        """
+        reply = self._transport.exchange("getBridgeTerms", options=options)
+        return translate("getBridgeTerms", adapt.to_bridge_terms, reply)
 
     def recent(self, *, options: RequestOptions | None = None) -> list[RecentOrder]:
         """Recently completed bridge orders, as a public feed shows them: no customer, and no order to open (`key` is a
@@ -834,9 +853,10 @@ class Orders:
 
     def set_refund_address(
         self, order: OrderRef, address: str, *, session_id: str | None = None, options: RequestOptions | None = None
-    ) -> AnyOrder:
+    ) -> RefundAddressSetOrder:
         """Sets the refund address when the order asks for one (`next_action == "refund_address"`): an address on
-        `order.refund_recovery.chain_id`, the chain the refund is paid on. Returns the updated order.
+        `order.refund_recovery.chain_id`, the chain the refund is paid on. Returns the updated order, with
+        `saved_refund_address`: the address as the API's answer to the write echoed it, which is what it saved.
 
         The address is saved first, then the order is read back (retried like any read). If only that read fails, this
         raises a WagyuReadBackError (not a connection or API error, so code that retries those does not send the
@@ -850,19 +870,21 @@ class Orders:
         Example:
             if order.next_action == "refund_address" and order.refund_recovery:
                 updated = wagyu.orders.set_refund_address(order, refund_address)
-                print(updated.next_action, updated.refund_recovery.phase if updated.refund_recovery else None)
+                print(updated.saved_refund_address, updated.next_action)
         """
         order_id, session = owner_session(order, session_id)
-        self._transport.send(
+        answer = self._transport.send(
             "submitRefundAddress",
             path={"id": order_id},
             body={"refundAddress": address},
             session_id=session,
             options=options,
         )
-        return self._read_back(
+        saved = adapt.to_saved_refund_address(answer)
+        updated = self._read_back(
             order_id, session, "submitRefundAddress", f"the refund address of {order_id} was saved", options
         )
+        return adapt.with_saved_refund_address(updated, saved)
 
     def set_payout_address(
         self,
@@ -1051,6 +1073,26 @@ class Points:
         return translate("getPointsLeaderboard", adapt.to_leaderboard, reply)
 
 
+class Nodes:
+    """Monero nodes for a self-custody wallet."""
+
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+
+    def list(self, *, options: RequestOptions | None = None) -> builtins.list[str]:
+        """The monerod endpoints the API recommends, in order of priority, each as `host:port` or a full URL. Nothing
+        says they are up: try them in order and fail over to the next. Public: no session needed. Retried on rate
+        limits and outages.
+
+        Raises WagyuApiError when the API refuses the read, WagyuConnectionError when no response arrives.
+
+        Example:
+            first, *fallbacks = wagyu.nodes.list()
+        """
+        reply = self._transport.exchange("listNodes", options=options)
+        return translate("listNodes", adapt.to_nodes, reply)
+
+
 class Stats:
     """Protocol statistics."""
 
@@ -1126,6 +1168,8 @@ class Wagyu:
     """Wagyu points: what an address has earned, and the leaderboard."""
     stats: Stats
     """Protocol statistics."""
+    nodes: Nodes
+    """Monero nodes for a self-custody wallet."""
     raw: Raw
     """The API's raw JSON responses, without the SDK's model."""
 
@@ -1181,6 +1225,7 @@ class Wagyu:
         self.orders = Orders(self._transport, types)
         self.points = Points(self._transport)
         self.stats = Stats(self._transport)
+        self.nodes = Nodes(self._transport)
         self.raw = Raw(self._transport)
 
     def with_options(
