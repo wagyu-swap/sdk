@@ -4,6 +4,7 @@ import {
   DEFAULT_ORDER_LIST_LIMIT,
   toBridgeAssets,
   toBridgeQuote,
+  toBridgeTerms,
   toCreatedBridge,
   toCreatedCoinflip,
   toCreatedSwap,
@@ -618,7 +619,84 @@ describe('the rules of the model', () => {
       decimals: null,
     });
     // An expected output it cannot format fails the read: its decimals are never guessed.
-    expect(() => toCreatedSwap({ ...read, expectedOutput: '1000000' })).toThrow(/without its asset's decimals/);
+    expect(() => toCreatedSwap({ ...read, expectedOutput: '1000000' })).toThrow(/without readable decimals/);
+  });
+
+  /** A fixture case's wire, as JSON a response could carry (so a test can give a field a value the spec does not). */
+  const caseWire = (group: 'orders' | 'summaries' | 'created', name: string): Record<string, unknown> => {
+    const entry = fixture[group].find((each) => each.name === name);
+    if (!entry) throw new Error(`no fixture ${name}`);
+    return JSON.parse(JSON.stringify(entry.wire));
+  };
+
+  it.each([7, null, ['xmr']])('reads a listed bridge order whose asset key is %j as an unknown asset', (asset) => {
+    const row = { ...caseWire('summaries', 'summary-bridge-completed'), asset };
+    const summary = toSummary(JSON.parse(JSON.stringify(row)));
+    expect(summary?.transactions[0]?.chainId).toBeNull();
+    const page = toOrderPage(
+      JSON.parse(JSON.stringify({ orders: [row, caseWire('summaries', 'summary-bridge-awaiting')] })),
+      0,
+      undefined,
+    );
+    expect(page.data).toHaveLength(2);
+  });
+
+  it('names a known bridge key on an order in lower case, as the terms do', () => {
+    const terms = toBridgeTerms({
+      fees: {
+        depositFeeRate: 0,
+        withdrawalFeeRate: 0.02,
+        withdrawalFlat: { xmr: 0.0005 },
+        withdrawalFlatXmr: 0,
+        withdrawalFlatTrx: 0,
+      },
+      minimums: { xmr: 0.01 },
+    });
+    const order = toOrder(
+      JSON.parse(JSON.stringify({ ...caseWire('orders', 'bridge-deposit-completed'), asset: 'XMR' })),
+    );
+    expect(order.type === 'bridge' && order.bridge.asset).toBe('xmr');
+    expect(order).toEqual(toOrder(JSON.parse(JSON.stringify(caseWire('orders', 'bridge-deposit-completed')))));
+    expect(order.type === 'bridge' && terms.minimums[order.bridge.asset]).toBe('0.01');
+    const created = toCreatedBridge(
+      JSON.parse(JSON.stringify({ ...caseWire('created', 'created-bridge-deposit'), asset: 'Xmr' })),
+    );
+    expect(created.type === 'bridge' && created.bridge.asset).toBe('xmr');
+    // A key this version does not know stays as the API sent it.
+    const unknown = toOrder(
+      JSON.parse(JSON.stringify({ ...caseWire('orders', 'bridge-deposit-completed'), asset: 'BTC' })),
+    );
+    expect(unknown.type === 'bridge' && unknown.bridge.asset).toBe('BTC');
+  });
+
+  it.each([
+    [0, 0],
+    [36, 36],
+    [37, null],
+    [-1, null],
+    [6.5, null],
+    [true, null],
+  ])('reads output decimals of %j once, for the reference and the amounts', (decimals, readable) => {
+    const order = toOrder(
+      JSON.parse(JSON.stringify({ ...caseWire('orders', 'swap-awaiting'), toTokenDecimals: decimals })),
+    );
+    if (order.type !== 'swap') throw new Error('not a swap');
+    expect(order.swap.toAsset?.decimals).toBe(readable);
+    expect(order.swap.to === null).toBe(readable === null);
+    if (order.swap.to) expect(order.swap.to.asset.decimals).toBe(readable);
+    const summary = toSummary(
+      JSON.parse(JSON.stringify({ ...caseWire('summaries', 'summary-swap'), toTokenDecimals: decimals })),
+    );
+    expect(summary?.toAsset?.decimals).toBe(readable);
+    expect(summary?.to === null).toBe(readable === null);
+    const created = JSON.parse(JSON.stringify({ ...caseWire('created', 'created-swap'), toTokenDecimals: decimals }));
+    if (readable === null) {
+      // A created swap is about to be paid: an expected output it cannot format fails the read.
+      expect(() => toCreatedSwap(created)).toThrow(/without readable decimals/);
+    } else {
+      const read = toCreatedSwap(created);
+      expect(read.type === 'swap' && read.swap.to?.asset.decimals).toBe(readable);
+    }
   });
 
   it('lists only the bridge assets this SDK version knows', () => {

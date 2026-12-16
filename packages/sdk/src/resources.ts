@@ -668,14 +668,16 @@ export class Bridges {
 
   /**
    * The bridge's terms: the deposit and withdrawal fee rates, the flat withdrawal fee and the minimum of each asset key
-   * the API states, and every asset this SDK version knows, open or closed (`deposit.enabled`, `withdrawal.enabled`).
-   * Asset keys are lower-case, whatever case the API answers in. Retried on outages and rate limits.
+   * the API states, and each asset row the API lists whose key this SDK version knows, in its order, open or closed
+   * (`deposit.enabled`, `withdrawal.enabled`). `assets` is empty when the API lists none, and a key the API lists twice
+   * appears twice, as stated: check every row of a key, not the first. Asset keys are lower-case, whatever case the
+   * API answers in. Retried on outages and rate limits.
    *
    * @example
    * ```ts
    * const terms = await wagyu.bridges.terms();
-   * const xmr = terms.assets.find((asset) => asset.key === 'xmr');
-   * if (xmr && !xmr.withdrawal.enabled) console.log('withdrawals closed; flat fee', terms.withdrawalFlatFees.xmr);
+   * const xmr = terms.assets.filter((asset) => asset.key === 'xmr');
+   * if (!xmr.some((asset) => asset.withdrawal.enabled)) console.log('XMR withdrawals are not open now');
    * ```
    */
   async terms(options?: RequestOptions): Promise<BridgeTerms> {

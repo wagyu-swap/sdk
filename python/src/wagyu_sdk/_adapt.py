@@ -198,11 +198,29 @@ def bridge_asset_key(asset: str) -> str:
     return key
 
 
-def bridge_assets(asset: str, wrapped_symbol: str | None = None) -> tuple[Asset, Asset] | None:
-    """A bridge asset's coin and its wrapped token on Hyperliquid (in the coin's units), or None for a key this SDK
-    version does not know: its decimals are never guessed. Keys match in any case (`XMR` is `xmr`). `wrapped_symbol`
-    overrides the wrapped token's symbol when the API states it."""
+def known_bridge_key(asset: Any) -> str | None:
+    """A bridge asset key the API states, as this SDK version knows it (lower-case: `XMR` is `xmr`), or None for a key
+    it does not know, or a value that is not a string."""
+    if not isinstance(asset, str):
+        return None
     key = asset.strip().lower()
+    return key if key in BRIDGE_NATIVE else None
+
+
+def _bridge_key(asset: Any) -> Any:
+    """A bridge order's asset key: lower-case when this SDK version knows it (`XMR` reads as `xmr`, as `bridges.terms`
+    and `bridges.assets` state it), otherwise as the API sent it."""
+    key = known_bridge_key(asset)
+    return asset if key is None else key
+
+
+def bridge_assets(asset: Any, wrapped_symbol: str | None = None) -> tuple[Asset, Asset] | None:
+    """A bridge asset's coin and its wrapped token on Hyperliquid (in the coin's units), or None for a key this SDK
+    version does not know (or a value that is not a string): its decimals are never guessed. Keys match in any case
+    (`XMR` is `xmr`). `wrapped_symbol` overrides the wrapped token's symbol when the API states it."""
+    key = known_bridge_key(asset)
+    if key is None:
+        return None
     native_chain = BRIDGE_NATIVE.get(key)
     native = native_asset(native_chain) if native_chain is not None else None
     if native is None:
@@ -219,7 +237,7 @@ def _bridge_direction(value: Any) -> str:
     raise TypeError(f"unknown bridge direction {value!r}")
 
 
-def _bridge_sides(key: str, direction: str, wrapped_symbol: str | None = None) -> tuple[Asset | None, Asset | None]:
+def _bridge_sides(key: Any, direction: str, wrapped_symbol: str | None = None) -> tuple[Asset | None, Asset | None]:
     """The asset sent and the asset paid out by a bridge order, or Nones for a bridge asset the SDK does not know."""
     assets = bridge_assets(key, wrapped_symbol)
     if assets is None:
@@ -302,11 +320,18 @@ def _asset_ref(chain_id: Any, token: Any, symbol: Any, decimals: Any) -> AssetRe
     return AssetRef(chain_id=chain, token=address, symbol=_text(symbol), decimals=readable)
 
 
-def _to_asset_ref(order: Wire) -> AssetRef | None:
-    """The asset an order or a list row pays out, as it names it."""
-    return _asset_ref(
+def _output_asset(order: Wire) -> tuple[AssetRef | None, Asset | None]:
+    """The asset an order, a created order or a list row pays out, read once for both of its uses: the reference names
+    it (see `_asset_ref`), and the asset is the one its amounts are in, only when the reference states its decimals. An
+    output amount is never formatted with decimals the reference does not state (outside the contract's 0 to 36, or
+    not an integer): it reads as None."""
+    ref = _asset_ref(
         order.get("toChainId"), order.get("toToken"), order.get("toTokenSymbol"), order.get("toTokenDecimals")
     )
+    if ref is None or ref.decimals is None:
+        return ref, None
+    symbol = ref.symbol if ref.symbol is not None else ref.token
+    return ref, Asset(chain_id=ref.chain_id, token=ref.token, symbol=symbol, decimals=ref.decimals)
 
 
 def _status(status: str) -> str:
@@ -729,9 +754,7 @@ def _swap(order: Wire) -> SwapOrder:
         deposit_asset,
         native_asset(order.get("fromChainId")),
     )
-    to_asset = _asset(
-        order.get("toChainId"), order.get("toToken"), order.get("toTokenSymbol"), order.get("toTokenDecimals")
-    )
+    to_ref, to_asset = _output_asset(order)
     delivered = order.get("deliveredToken")
     # A delivered token that does not state its chain, token and decimals describes no amount: never the quoted asset's.
     delivered_asset = to_asset if delivered is None else _delivered_asset(delivered)
@@ -806,7 +829,7 @@ def _swap(order: Wire) -> SwapOrder:
             from_=from_amount,
             # Once a deposit of another amount than asked arrives, the API revises the estimate to what arrived.
             to=_first(_readable_amount(to_asset, order.get("fundedExpectedOutput")), quoted),
-            to_asset=_to_asset_ref(order),
+            to_asset=to_ref,
             quoted_to=quoted,
             received=received,
             route=legs,
@@ -869,7 +892,7 @@ def _bridge(order: Wire) -> BridgeOrder:
         ],
         fees=fees,
         fee_total_usd=_fee_total(fees),
-        bridge=BridgeDetails(asset=order["asset"], direction=direction, from_=from_, to=to),
+        bridge=BridgeDetails(asset=_bridge_key(order["asset"]), direction=direction, from_=from_, to=to),
     )
 
 
@@ -936,13 +959,12 @@ def to_created_swap(
         symbol=order["depositTokenSymbol"],
         decimals=order["depositTokenDecimals"],
     )
-    # The output asset describes amounts only with its decimals; without them, `swap.to_asset` still names it.
-    to_asset = _asset(
-        order.get("toChainId"), order.get("toToken"), order.get("toTokenSymbol"), order.get("toTokenDecimals")
-    )
+    # The output asset describes amounts only with readable decimals; without them, `swap.to_asset` still names it. A
+    # created order is about to be paid: an expected output it cannot format fails the read rather than reading as none.
+    to_ref, to_asset = _output_asset(order)
     deposit_amount = _amount(deposit_asset, order["depositAmount"], order.get("amountUsd"))
     if order.get("expectedOutput") and to_asset is None:
-        raise TypeError("the created swap states an expected output without its asset's decimals")
+        raise TypeError("the created swap states an expected output without readable decimals for its asset")
     quoted = _amount(to_asset, order["expectedOutput"]) if to_asset and order.get("expectedOutput") else None
     return CreatedSwapOrder(
         id=order["orderId"],
@@ -960,7 +982,7 @@ def to_created_swap(
         swap=SwapDetails(
             from_=deposit_amount,
             to=quoted,
-            to_asset=_to_asset_ref(order),
+            to_asset=to_ref,
             quoted_to=quoted,
             received=None,
             route=[],
@@ -985,7 +1007,7 @@ def to_created_bridge(order: Wire, refund_address: str | None = None) -> Created
         refund_address=refund_address,
         deposit=_deposit(order, order.get("xmr1DepositAddress") if withdraw else order.get("depositAddress"), None),
         **_EMPTY,
-        bridge=BridgeDetails(asset=order["asset"], direction=direction, from_=None, to=None),
+        bridge=BridgeDetails(asset=_bridge_key(order["asset"]), direction=direction, from_=None, to=None),
     )
 
 
@@ -1046,9 +1068,7 @@ def to_summary(order: Wire) -> OrderSummary | None:
     from_asset = _asset(
         order.get("fromChainId"), order.get("fromToken"), order.get("fromTokenSymbol"), order.get("fromTokenDecimals")
     )
-    to_asset = _asset(
-        order.get("toChainId"), order.get("toToken"), order.get("toTokenSymbol"), order.get("toTokenDecimals")
-    )
+    to_ref, to_asset = _output_asset(order)
     payee = _text(order.get("toAddress"))
     recipient_chain = _first(order.get("toChainId"), order.get("chainId"))
     own_payout = _transaction_or_none("payout", payout_chain, order.get("receivingTxHash"))
@@ -1066,7 +1086,7 @@ def to_summary(order: Wire) -> OrderSummary | None:
         else None,
         # The quote's output: lists don't state the revision an order read makes once another amount arrives.
         to=_amount(to_asset, order["expectedOutput"]) if to_asset and order.get("expectedOutput") else None,
-        to_asset=_to_asset_ref(order),
+        to_asset=to_ref,
         transactions=[
             *_transaction("deposit", deposit_chain, order.get("depositTxHash")),
             *_payout_transactions(payees, own_payout),
@@ -1436,7 +1456,7 @@ def to_leaderboard(leaderboard: Wire) -> list[LeaderboardEntry]:
             volume_usd=_cents(entry["volumeUsd"]),
             eligible_volume_usd=_cents(entry["eligibleOrderVolumeUsd"]),
             bonus_volume_usd=_cents(entry["bonusVolumeUsd"]),
-            # Exact, not rounded to the cent: the API does not document its unit.
+            # Kept to its decimal precision, not rounded to the cent: the API does not document its unit.
             total_volume=number_to_decimal(entry["totalVolume"]) if _is_finite(entry.get("totalVolume")) else None,
             last_order_at=entry.get("lastOrderAt"),
         )

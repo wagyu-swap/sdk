@@ -9,7 +9,7 @@
 // - An amount is formatted only with decimals that are an integer from 0 to 255; a 1.1 field whose decimals or amount
 //   cannot be read is `null` on its own and never fails the read.
 
-import { bridgeAssets, nativeAsset } from './assets.ts';
+import { bridgeAssets, knownBridgeKey, nativeAsset } from './assets.ts';
 import { CHAINS, transactionUrl } from './chains.ts';
 import { FINAL_ORDER_STATUSES } from './generated/operations.ts';
 import type {
@@ -246,6 +246,28 @@ function assetRefOf(chainId: unknown, token: unknown, symbol: unknown, decimals:
   const places = integer(decimals);
   const readable = places !== null && places >= 0 && places <= MAX_TOKEN_DECIMALS ? places : null;
   return { chainId: id, token: address, symbol: text(symbol), decimals: readable };
+}
+
+/** The output fields an order, a created order or a list row may state. */
+interface WireOutput {
+  readonly toChainId?: unknown;
+  readonly toToken?: unknown;
+  readonly toTokenSymbol?: unknown;
+  readonly toTokenDecimals?: unknown;
+}
+
+/**
+ * The asset an order pays out, read once for both of its uses: `ref` names it (see {@link assetRefOf}), and `asset` is
+ * the asset its amounts are in, only when `ref` states its decimals. An output amount is never formatted with decimals
+ * the reference does not state (outside the contract's 0 to 36, or not an integer): it reads as `null`.
+ */
+function outputAssetOf(order: WireOutput): { ref: AssetRef | null; asset: Asset | null } {
+  const ref = assetRefOf(order.toChainId, order.toToken, order.toTokenSymbol, order.toTokenDecimals);
+  const asset =
+    ref !== null && ref.decimals !== null
+      ? { chainId: ref.chainId, token: ref.token, symbol: ref.symbol ?? ref.token, decimals: ref.decimals }
+      : null;
+  return { ref, asset };
 }
 
 /** A list row's status from its wire status, when it states no customer state. A newer one reads as `processing`. */
@@ -643,7 +665,7 @@ function swapOrder(order: WireSwapOrder): SwapOrder {
     assetOf(order.fromChainId, order.fromToken, order.fromTokenSymbol, order.fromTokenDecimals) ??
     depositAsset ??
     nativeAsset(order.fromChainId);
-  const toAsset = assetOf(order.toChainId, order.toToken, order.toTokenSymbol, order.toTokenDecimals);
+  const { ref: toRef, asset: toAsset } = outputAssetOf(order);
   const delivered: unknown = order.deliveredToken;
   // A delivered token that does not state its chain, token and decimals describes no amount: never the quoted asset's.
   const deliveredAsset = delivered === null || delivered === undefined ? toAsset : deliveredTokenAsset(delivered);
@@ -702,7 +724,7 @@ function swapOrder(order: WireSwapOrder): SwapOrder {
       from: fromAmount,
       // Once a deposit of another amount than asked arrives, the API revises the estimate to what arrived.
       to: amountIfReadable(toAsset, fundedExpectedOutput) ?? quoted,
-      toAsset: assetRefOf(order.toChainId, order.toToken, order.toTokenSymbol, order.toTokenDecimals),
+      toAsset: toRef,
       quotedTo: quoted,
       received,
       route: legs,
@@ -711,9 +733,17 @@ function swapOrder(order: WireSwapOrder): SwapOrder {
   };
 }
 
+/**
+ * A bridge order's asset key: lower-case when this SDK version knows it (`XMR` reads as `xmr`, as `bridges.terms` and
+ * `bridges.assets` state it), otherwise as the API sent it.
+ */
+function bridgeKeyOf(asset: string): string {
+  return knownBridgeKey(asset) ?? asset;
+}
+
 /** The asset sent and the asset paid out by a bridge order, or `null`s for a bridge asset the SDK does not know. */
 function bridgeSides(
-  key: string,
+  key: unknown,
   direction: BridgeOrder['bridge']['direction'],
   wrappedSymbol?: string | null,
 ): { sent: Asset | null; paid: Asset | null } {
@@ -781,7 +811,7 @@ function bridgeOrder(order: WireBridgeOrder): BridgeOrder {
     ],
     fees,
     feeTotalUsd: feeTotal(fees),
-    bridge: { asset: order.asset, direction, from, to },
+    bridge: { asset: bridgeKeyOf(order.asset), direction, from, to },
   };
 }
 
@@ -861,15 +891,11 @@ export function toCreatedSwap(
     symbol: order.depositTokenSymbol,
     decimals: order.depositTokenDecimals,
   };
-  // The output asset describes amounts only with its decimals; without them, `swap.toAsset` still names it.
-  const toAsset = assetOf(
-    order.toChainId,
-    order.toToken ?? undefined,
-    order.toTokenSymbol ?? undefined,
-    order.toTokenDecimals ?? undefined,
-  );
+  // The output asset describes amounts only with readable decimals; without them, `swap.toAsset` still names it. A
+  // created order is about to be paid: an expected output it cannot format fails the read rather than reading as none.
+  const { ref: toRef, asset: toAsset } = outputAssetOf(order);
   if (order.expectedOutput && !toAsset) {
-    throw new TypeError("the created swap states an expected output without its asset's decimals");
+    throw new TypeError('the created swap states an expected output without readable decimals for its asset');
   }
   const depositAmount = amountOf(depositAsset, order.depositAmount, order.amountUsd);
   const quoted = toAsset && order.expectedOutput ? amountOf(toAsset, order.expectedOutput) : null;
@@ -894,7 +920,7 @@ export function toCreatedSwap(
     swap: {
       from: depositAmount,
       to: quoted,
-      toAsset: assetRefOf(order.toChainId, order.toToken, order.toTokenSymbol, order.toTokenDecimals),
+      toAsset: toRef,
       quotedTo: quoted,
       received: null,
       route: [],
@@ -924,7 +950,7 @@ export function toCreatedBridge(order: WireCreatedBridgeOrder, refundAddress: st
     refundAddress,
     deposit: deposit(order, order.direction === 'withdraw' ? order.xmr1DepositAddress : order.depositAddress, null),
     ...EMPTY,
-    bridge: { asset: order.asset, direction, from: null, to: null },
+    bridge: { asset: bridgeKeyOf(order.asset), direction, from: null, to: null },
   };
 }
 
@@ -1010,7 +1036,7 @@ export function toSummary(order: WireOrderSummary): OrderSummary | null {
   const type: unknown = order.product;
   if (!isOneOf(PRODUCTS, type)) return null;
   const fromAsset = assetOf(order.fromChainId, order.fromToken, order.fromTokenSymbol, order.fromTokenDecimals);
-  const toAsset = assetOf(order.toChainId, order.toToken, order.toTokenSymbol, order.toTokenDecimals);
+  const { ref: toRef, asset: toAsset } = outputAssetOf(order);
   const { depositAsset, depositChainId, payoutChainId } = summarySides(order);
   const { customerState: state } = order;
   const { depositObserved }: WireRecord = order;
@@ -1039,7 +1065,7 @@ export function toSummary(order: WireOrderSummary): OrderSummary | null {
     from: fromAsset && order.fromAmount ? amountOf(fromAsset, order.fromAmount, order.amountUsd) : null,
     // The quote's output: lists don't state the revision an order read makes once another amount arrives.
     to: toAsset && order.expectedOutput ? amountOf(toAsset, order.expectedOutput) : null,
-    toAsset: assetRefOf(order.toChainId, order.toToken, order.toTokenSymbol, order.toTokenDecimals),
+    toAsset: toRef,
     transactions: [
       ...transaction('deposit', depositChainId, order.depositTxHash),
       ...payoutTransactions(payees, ownPayout),
@@ -1411,7 +1437,7 @@ export function toLeaderboard(leaderboard: WireLeaderboard): LeaderboardEntry[] 
   }));
 }
 
-/** A leaderboard row's `totalVolume` as an exact decimal string, or `null` when it is not a finite number. */
+/** A leaderboard row's `totalVolume` as a decimal string, not rounded to the cent; `null` when not a finite number. */
 function totalVolumeOf(entry: WireRecord): string | null {
   const { totalVolume } = entry;
   return isFiniteNumber(totalVolume) ? numberToDecimal(totalVolume) : null;

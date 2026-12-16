@@ -467,7 +467,10 @@ export interface BridgeOrder extends OrderBase {
   readonly type: 'bridge';
   /** The bridge order's details. */
   readonly bridge: {
-    /** The bridge asset's key, as listed by `wagyu.bridges.assets()`. */
+    /**
+     * The bridge asset's key, as listed by `wagyu.bridges.assets()`: lower-case when this SDK version knows it, whatever
+     * case the API answers in, so it indexes `BridgeTerms.minimums`; otherwise as the API sent it.
+     */
     readonly asset: string;
     /**
      * `deposit`: the coin to its wrapped token; `withdraw`: back. A read with a direction this SDK version does not
@@ -804,8 +807,9 @@ export interface BridgeAsset {
 }
 
 /**
- * The bridge's terms, as `wagyu.bridges.terms` returns them: the fee rates and minimums the API states, and every asset
- * this SDK version knows, open or closed. Asset keys are lower-case, as `wagyu.bridges.quote` and `create` take them.
+ * The bridge's terms, as `wagyu.bridges.terms` returns them: the fee rates and minimums the API states, and each asset
+ * row it lists whose key this SDK version knows, open or closed. Asset keys are lower-case, as `wagyu.bridges.quote` and
+ * `create` take them.
  */
 export interface BridgeTerms {
   /** The deposit fee rate, in basis points: the coin to its wrapped token. */

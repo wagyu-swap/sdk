@@ -587,15 +587,16 @@ class Bridges:
 
     def terms(self, *, options: RequestOptions | None = None) -> BridgeTerms:
         """The bridge's terms: the deposit and withdrawal fee rates, the flat withdrawal fee and the minimum of each
-        asset key the API states, and every asset this SDK version knows, open or closed (`deposit.enabled`,
-        `withdrawal.enabled`). Asset keys are lower-case, whatever case the API answers in. Retried on rate limits and
-        outages.
+        asset key the API states, and each asset row the API lists whose key this SDK version knows, in its order, open
+        or closed (`deposit.enabled`, `withdrawal.enabled`). `assets` is empty when the API lists none, and a key the
+        API lists twice appears twice, as stated: check every row of a key, not the first. Asset keys are lower-case,
+        whatever case the API answers in. Retried on rate limits and outages.
 
         Example:
             terms = wagyu.bridges.terms()
-            xmr = next((asset for asset in terms.assets if asset.key == "xmr"), None)
-            if xmr and not xmr.withdrawal.enabled:
-                print("withdrawals closed; flat fee", terms.withdrawal_flat_fees.get("xmr"))
+            xmr = [asset for asset in terms.assets if asset.key == "xmr"]
+            if not any(asset.withdrawal.enabled for asset in xmr):
+                print("XMR withdrawals are not open now")
         """
         reply = self._transport.exchange("getBridgeTerms", options=options)
         return translate("getBridgeTerms", adapt.to_bridge_terms, reply)

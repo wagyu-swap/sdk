@@ -53,16 +53,16 @@ describe('points.leaderboard', () => {
     await expect(wagyu.points.leaderboard()).rejects.toBeInstanceOf(WagyuResponseValidationError);
   });
 
-  it('keeps totalVolume exactly as stated, and reads one that is not a number as null', async () => {
+  it('keeps totalVolume to its decimal precision, not rounded to the cent, and reads one that is not a number as null', async () => {
     const api = fakeApi(
       json({ data: [{ ...row, totalVolume: 98765.4321 }] }),
       json({ data: [{ ...row, totalVolume: '98765' }] }),
     );
     const wagyu = new Wagyu({ fetch: api.fetch });
 
-    const [exact] = await wagyu.points.leaderboard();
-    expect(exact?.totalVolume).toBe('98765.4321');
-    expect(exact?.volumeUsd).toBe('1234.57');
+    const [kept] = await wagyu.points.leaderboard();
+    expect(kept?.totalVolume).toBe('98765.4321');
+    expect(kept?.volumeUsd).toBe('1234.57');
     const [unreadable] = await wagyu.points.leaderboard();
     expect(unreadable?.totalVolume).toBeNull();
   });

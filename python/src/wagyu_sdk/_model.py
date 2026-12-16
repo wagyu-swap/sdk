@@ -43,11 +43,18 @@ class FrozenMap(Mapping[str, str]):
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
+        table = core_schema.dict_schema(core_schema.str_schema(), core_schema.str_schema())
+        # Dumped as a dict, through the dict's own serializer: a nested `include` or `exclude` reaches its entries.
         return core_schema.no_info_after_validator_function(
             cls,
-            core_schema.dict_schema(core_schema.str_schema(), core_schema.str_schema()),
-            serialization=core_schema.plain_serializer_function_ser_schema(dict),
+            table,
+            serialization=core_schema.wrap_serializer_function_ser_schema(_dump_frozen_map, schema=table),
         )
+
+
+def _dump_frozen_map(value: FrozenMap, handler: core_schema.SerializerFunctionWrapHandler) -> Any:
+    """A `FrozenMap` as the dict it holds, through the dict schema's serializer."""
+    return handler(dict(value))
 
 
 class Model(BaseModel):
@@ -482,7 +489,8 @@ class BridgeDetails(Model):
     """A bridge order's details."""
 
     asset: str
-    """The bridge asset's key, as listed by `wagyu.bridges.assets()`."""
+    """The bridge asset's key, as listed by `wagyu.bridges.assets()`: lower-case when this SDK version knows it,
+    whatever case the API answers in, so it indexes `BridgeTerms.minimums`; otherwise as the API sent it."""
     direction: Literal["deposit", "withdraw"]
     """`deposit`: the coin to its wrapped token; `withdraw`: back. A read with a direction this SDK version does not
     know fails with `WagyuResponseValidationError`."""
@@ -884,9 +892,9 @@ class BridgeAsset(Model):
 
 
 class BridgeTerms(Model):
-    """The bridge's terms, as `wagyu.bridges.terms` returns them: the fee rates and minimums the API states, and every
-    asset this SDK version knows, open or closed. Asset keys are lower-case, as `wagyu.bridges.quote` and `create` take
-    them."""
+    """The bridge's terms, as `wagyu.bridges.terms` returns them: the fee rates and minimums the API states, and each
+    asset row it lists whose key this SDK version knows, open or closed. Asset keys are lower-case, as
+    `wagyu.bridges.quote` and `create` take them."""
 
     deposit_fee_bps: int | float
     """The deposit fee rate, in basis points: the coin to its wrapped token."""

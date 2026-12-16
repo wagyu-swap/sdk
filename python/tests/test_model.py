@@ -491,8 +491,79 @@ def test_a_created_swap_without_its_output_symbol_and_decimals_still_names_its_o
         None,
     )
     # An expected output it cannot format fails the read: its decimals are never guessed.
-    with pytest.raises(TypeError, match="without its asset's decimals"):
+    with pytest.raises(TypeError, match="without readable decimals"):
         adapt.to_created_swap({**bare, "expectedOutput": "1000000"})
+
+
+def _case(group: str, name: str) -> dict[str, Any]:
+    wire: dict[str, Any] = next(case["wire"] for case in FIXTURE[group] if case["name"] == name)
+    return wire
+
+
+@pytest.mark.parametrize("asset", [7, None, ["xmr"]])
+def test_a_listed_bridge_order_with_an_asset_key_that_is_not_a_string_reads_as_an_unknown_asset(asset: Any) -> None:
+    row = {**_case("summaries", "summary-bridge-completed"), "asset": asset}
+    summary = adapt.to_summary(row)
+    assert summary is not None
+    assert summary.transactions[0].chain_id is None
+    page = adapt.to_order_page({"orders": [row, _case("summaries", "summary-bridge-awaiting")]}, 0, None)
+    assert len(page.data) == 2
+
+
+def test_a_bridge_order_names_a_known_key_in_lower_case_as_the_terms_do() -> None:
+    terms = adapt.to_bridge_terms(
+        {
+            "fees": {"depositFeeRate": 0, "withdrawalFeeRate": 0.02, "withdrawalFlat": {"xmr": 0.0005}},
+            "minimums": {"xmr": 0.01},
+        }
+    )
+    order = adapt.to_order({**_case("orders", "bridge-deposit-completed"), "asset": "XMR"})
+    assert isinstance(order, BridgeOrder)
+    assert order.bridge.asset == "xmr"
+    assert order == adapt.to_order(_case("orders", "bridge-deposit-completed"))
+    assert terms.minimums[order.bridge.asset] == "0.01"
+    created = adapt.to_created_bridge({**_case("created", "created-bridge-deposit"), "asset": "Xmr"})
+    assert created.bridge.asset == "xmr"
+    # A key this version does not know stays as the API sent it.
+    unknown = adapt.to_order({**_case("orders", "bridge-deposit-completed"), "asset": "BTC"})
+    assert isinstance(unknown, BridgeOrder)
+    assert unknown.bridge.asset == "BTC"
+
+
+@pytest.mark.parametrize(
+    ("decimals", "readable"), [(0, 0), (36, 36), (37, None), (-1, None), (6.5, None), (True, None)]
+)
+def test_output_decimals_are_read_once_for_the_reference_and_the_amounts(decimals: Any, readable: int | None) -> None:
+    order = adapt.to_order({**_case("orders", "swap-awaiting"), "toTokenDecimals": decimals})
+    assert isinstance(order, SwapOrder)
+    assert order.swap.to_asset is not None
+    assert order.swap.to_asset.decimals == readable
+    assert (order.swap.to is None) == (readable is None)
+    if order.swap.to is not None:
+        assert order.swap.to.asset.decimals == readable
+    summary = adapt.to_summary({**_case("summaries", "summary-swap"), "toTokenDecimals": decimals})
+    assert summary is not None
+    assert summary.to_asset is not None
+    assert summary.to_asset.decimals == readable
+    assert (summary.to is None) == (readable is None)
+    created_wire = {**_case("created", "created-swap"), "toTokenDecimals": decimals}
+    if readable is None:
+        # A created swap is about to be paid: an expected output it cannot format fails the read.
+        with pytest.raises(TypeError, match="without readable decimals"):
+            adapt.to_created_swap(created_wire)
+    else:
+        created = adapt.to_created_swap(created_wire)
+        assert created.swap.to is not None
+        assert created.swap.to.asset.decimals == readable
+
+
+def test_a_nested_include_or_exclude_reaches_the_bridge_terms_tables() -> None:
+    fees = {"depositFeeRate": 0, "withdrawalFeeRate": 0.02, "withdrawalFlat": {"xmr": 0.0005, "trx": 1.5}}
+    terms = adapt.to_bridge_terms({"fees": fees, "minimums": {"xmr": 0.01, "trx": 10}})
+    assert terms.model_dump(include={"minimums": {"xmr"}}) == {"minimums": {"xmr": "0.01"}}
+    dumped = terms.model_dump(by_alias=True, exclude={"minimums": {"trx"}, "withdrawal_flat_fees": {"xmr"}})
+    assert (dumped["minimums"], dumped["withdrawalFlatFees"]) == ({"xmr": "0.01"}, {"trx": "1.5"})
+    assert json.loads(terms.model_dump_json(include={"minimums": {"trx"}})) == {"minimums": {"trx": "10"}}
 
 
 def test_a_model_dumped_by_1_8_still_validates_with_each_new_field_none() -> None:

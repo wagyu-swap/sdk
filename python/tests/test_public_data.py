@@ -60,15 +60,15 @@ def test_sends_no_limit_when_none_is_asked_and_fails_the_read_of_a_rank_that_is_
     assert caught.value.operation == "getPointsLeaderboard"
 
 
-def test_keeps_total_volume_exactly_as_stated_and_reads_one_that_is_not_a_number_as_none(api: FakeApi) -> None:
+def test_keeps_total_volume_to_its_decimal_precision_and_reads_one_that_is_not_a_number_as_none(api: FakeApi) -> None:
     api.queue(
         respond({"data": [{**LEADER, "totalVolume": 98765.4321}]}),
         respond({"data": [{**LEADER, "totalVolume": "98765"}]}),
     )
     wagyu = Wagyu(http_client=api.client())
 
-    [exact] = wagyu.points.leaderboard()
-    assert (exact.total_volume, exact.volume_usd) == ("98765.4321", "1234.57")
+    [kept] = wagyu.points.leaderboard()
+    assert (kept.total_volume, kept.volume_usd) == ("98765.4321", "1234.57")
     [unreadable] = wagyu.points.leaderboard()
     assert unreadable.total_volume is None
 
