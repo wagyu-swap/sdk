@@ -92,7 +92,7 @@ A `number` is refused because floating point loses precision. A chain can be a k
 | `transactions`               | `deposit`, `payout` and `refund` transactions, each with `chainId`, `hash` and `explorerUrl`.                                                               |
 | `fees`, `feeTotalUsd`        | Each fee (`wagyu`, `integrator`, `network`, `venue`) as an `Amount` and in US dollars.                                                                      |
 | `rewards`                    | The Wagyu points the order earns: `status` (`pending`, `earned`, `not_eligible`) and `points` (`base`, `bonus`, `compensation`, `total`).                   |
-| `swap`                       | `from`, `to` (expected, revised to what arrived), `quotedTo` (the original quote), `received`, `route`, `execution`.                                        |
+| `swap`                       | `from`, `to` (expected, revised to what arrived), `quotedTo` (the original quote), `toAsset` (the asset paid out), `received`, `route`, `execution`.        |
 
 Amounts the order doesn't fully describe are `null` rather than guessed: `order.swap.from` when the order doesn't state
 the asset sent, bridge amounts for a bridge asset this SDK version doesn't know, and a refund's amount when its asset's
@@ -286,9 +286,9 @@ const page = await wagyu.swaps.tokens({ q: 'usdt' }); // { data, nextCursor }
 for await (const token of wagyu.swaps.tokens({ q: 'usdt' })) console.log(token.chainId, token.symbol);
 ```
 
-A listed order (`OrderSummary`) has `id`, `type`, `status`, `final`, `stage`, `nextAction`, `notice`,
-`depositObserved`, `recipient`, `from`, `to`, `transactions` and `expiresAt`; `orders.get` has the rest. A summary is a
-hint: when the list states a row's customer state, `status`, `stage`, `nextAction` and `notice` come from it and can lag
+A listed order (`OrderSummary`) has `id`, `type`, `status`, `final`, `stage`, `nextAction`, `notice`, `depositObserved`,
+`recipient`, `from`, `to`, `toAsset`, `transactions` and `expiresAt`; `orders.get` has the rest. A summary is a hint:
+when the list states a row's customer state, `status`, `stage`, `nextAction` and `notice` come from it and can lag
 `orders.get` by about two minutes; otherwise `status` follows the list's own status and the other three are `null`. Act
 only on an order read with `orders.get`. `depositObserved` (`null` when the list doesn't state it) can turn `false`
 again if the chain takes an unconfirmed deposit back. Its `to` is the quote's output: lists don't state the revision an
@@ -384,8 +384,9 @@ const done = await wagyu.orders.wait(order);
 - `wagyu.bridges.assets()` lists each coin this SDK version knows that is open in one direction at least, its wrapped
   token, and the fees (`feeBps`) and minimums in each direction. `wagyu.bridges.terms()` lists the closed ones too
   (`deposit.enabled`, `withdrawal.enabled`), with the fee rates (`depositFeeBps`, `withdrawalFeeBps`) and the flat
-  withdrawal fee and minimum of each asset key the API states (`withdrawalFlatFees`, `minimums`). Its `assets` are the
-  API's rows, in its order: a key listed twice appears twice, so check every row of a key, not the first.
+  withdrawal fee and minimum of each asset key the API states (`withdrawalFlatFees`, `minimums`): a key it doesn't
+  state is absent, so check before use. Its `assets` are the API's rows, in its order: a key listed twice appears
+  twice, so check every row of a key, not the first.
 - `asset` is a bridge asset key such as `'xmr'`, in any case; `wagyu.bridges.assets()` lists the ones the bridge offers.
   An unknown key throws a `TypeError`: the SDK never guesses an asset's decimals.
 - A bridge quote's `feeParts` states its flat fee and its fee at the percentage rate apart (`flat`, `percent`).

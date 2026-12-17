@@ -24,14 +24,16 @@
     asset, when the order states no `deliveredToken`: `swap.received`, the payout transaction's `amount` and each
     payee's `received`. A created swap that states an expected output with such decimals fails with
     `WagyuResponseValidationError`.
-  - `swaps.create` reads the response's `product`: a response that is not a swap fails with
-    `WagyuResponseValidationError` (its `createdOrder` names the order), instead of being typed as a swap.
+  - `swaps.create` and `bridges.create` read the response's `product`: a response that is not a swap, or not a
+    bridge order (`product` missing included), fails with `WagyuResponseValidationError` (its `createdOrder` names the
+    order), instead of being typed as one with a deposit address.
   - `wagyu.nodes.list()`: the Monero nodes the API recommends for a self-custody wallet (`GET /v2/nodes`), in order of
     priority. `listNodes` is no longer raw-only.
   - `bridges.terms()` (`BridgeTerms`): the deposit and withdrawal fee rates in basis points, the flat withdrawal fee and
-    the minimum of each asset key the API states (`withdrawalFlatFees`, `minimums`, as decimal strings), and each asset
-    row whose key this SDK version knows, in the API's order, closed ones included (`deposit.enabled`,
-    `withdrawal.enabled`). `bridges.assets()` still lists the open ones only.
+    the minimum of each asset key the API states (`withdrawalFlatFees`, `minimums`, as decimal strings, typed
+    `Partial`: a key the API does not state is absent), and each asset row whose key this SDK version knows, in the
+    API's order, closed ones included (`deposit.enabled`, `withdrawal.enabled`). `bridges.assets()` still lists the
+    open ones only. A response whose `assets` is not a list fails with `WagyuResponseValidationError`.
   - Bridge asset keys match in any case (`XMR` is `xmr`) wherever the API states one: terms, quotes and orders. A bridge
     order states a key this version knows in lower case (`bridge.asset` is `xmr` when the API answers `XMR`), so it
     indexes `terms.minimums` and `terms.withdrawalFlatFees`; a key it does not know stays as the API sent it. A listed
@@ -41,6 +43,8 @@
   - `Quote.feeParts` (`{ flat, percent }`): a bridge quote's flat fee and its fee at the percentage rate, as the API
     states them, in the asset sent. `null` on a swap quote.
   - `PointsBalance.formulaLabel`: the points formula's label.
+  - Effect: `WagyuApiError.shortMessage`, the API's message for end users, as on the Promise client's error (the same
+    value as its `message`).
   - `RecentOrder.status`: the row's status (`completed`; `null` for a status this version does not know).
   - `LeaderboardEntry.totalVolume`: the row's `totalVolume`, as a decimal string not rounded to the cent (read as a
     JavaScript number, so past 2^53 it may lose precision). The API does not document its unit: do not take it

@@ -818,14 +818,15 @@ export interface BridgeTerms {
   readonly withdrawalFeeBps: number;
   /**
    * The flat fee on a withdrawal, per asset key, as a decimal string in the coin's units. Lists every key the API
-   * states, including assets this SDK version does not know.
+   * states, including assets this SDK version does not know. A key it does not state is absent: check before use.
    */
-  readonly withdrawalFlatFees: Readonly<Record<string, string>>;
+  readonly withdrawalFlatFees: Readonly<Partial<Record<string, string>>>;
   /**
    * The smallest amount sent, per asset key, as a decimal string in the coin's units: a floor on the gross amount, from
-   * which the fees are taken. Lists every key the API states, including assets this SDK version does not know.
+   * which the fees are taken. Lists every key the API states, including assets this SDK version does not know. Empty
+   * when the API states no minimums; a key it does not state is absent: check before use.
    */
-  readonly minimums: Readonly<Record<string, string>>;
+  readonly minimums: Readonly<Partial<Record<string, string>>>;
   /**
    * Every bridge asset row the API lists whose key this SDK version knows, in its order, including those closed in
    * both directions: read `deposit.enabled` and `withdrawal.enabled` before offering one. Empty when the API lists

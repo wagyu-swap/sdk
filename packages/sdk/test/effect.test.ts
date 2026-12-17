@@ -46,6 +46,15 @@ describe('the Effect entry point', () => {
     expect(error).toBeInstanceOf(WagyuApiError);
   });
 
+  it('keeps the API’s message for end users as shortMessage, as the Promise client does', async () => {
+    const api = fakeApi(json({ code: 'no_route', error: 'No route for this pair.' }, { status: 422 }));
+    const error = await Effect.runPromise(Effect.flip(make({ fetch: api.fetch }).swaps.quote(QUOTE)));
+    if (!(error instanceof WagyuApiError)) throw new Error('not a WagyuApiError');
+    expect(error.shortMessage).toBe('No route for this pair.');
+    expect(error.message).toBe(error.shortMessage);
+    expect(error.shortMessage).toBe(error.cause.shortMessage);
+  });
+
   it('fails a token stream for an unknown chain with a typed WagyuSdkError, not a defect', async () => {
     const wagyu = make({ fetch: fakeApi().fetch });
     const error = await Effect.runPromise(Effect.flip(Stream.runCollect(wagyu.swaps.tokens({ chain: 'optimism' }))));

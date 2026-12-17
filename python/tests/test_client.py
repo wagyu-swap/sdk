@@ -39,7 +39,7 @@ from wagyu_sdk._adapt import chain_id_of
 from wagyu_sdk._base import OrderTypes, is_retry_safe, logger
 from wagyu_sdk._money import add_decimals, compare_decimals, number_to_decimal, round_decimal
 from wagyu_sdk._operations import OPERATIONS
-from wagyu_sdk.types import Token
+from wagyu_sdk.types import AssetRef, Token
 
 from .conftest import FakeApi, Reply, respond
 
@@ -218,6 +218,61 @@ def test_refuses_a_sender_address_on_a_bridge_deposit(api: FakeApi) -> None:
         Wagyu(http_client=api.client()).bridges.create(
             asset="xmr", direction="deposit", recipient="0x1", sender_address="0x2"
         )
+
+
+TOKEN_REF = AssetRef(chain_id=42161, token="0x0000000000000000000000000000000000000001", symbol=None, decimals=None)
+TOKEN_LISTED = {"address": TOKEN_REF.token, "symbol": "TKN", "decimals": 18, "chainId": 42161, "name": "Token"}
+
+
+def test_quotes_toward_an_asset_ref_the_sdk_returned_as_toward_any_asset(api: FakeApi) -> None:
+    # An order's `swap.to_asset` names the asset it pays out: it is an asset input, as in TypeScript.
+    api.queue(respond({"tokens": [{**TOKEN_LISTED, "logoURI": ""}], "total": 1}), respond(WIRE_QUOTE))
+    Wagyu(http_client=api.client()).swaps.quote("BTC", TOKEN_REF, amount="0.01")
+    assert (api.body(1)["toChainId"], api.body(1)["toToken"]) == (42161, TOKEN_REF.token)
+
+
+async def test_the_async_quote_takes_an_asset_ref_the_sdk_returned() -> None:
+    replies = iter([respond({"tokens": [{**TOKEN_LISTED, "logoURI": ""}], "total": 1}), respond(WIRE_QUOTE)])
+    sent: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return next(replies)
+
+    async with AsyncWagyu(http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle))) as wagyu:
+        await wagyu.swaps.quote("BTC", TOKEN_REF, amount="0.01")
+    body = json.loads(sent[-1].content)
+    assert (body["toChainId"], body["toToken"]) == (42161, TOKEN_REF.token)
+
+
+@pytest.mark.parametrize("product", ["swap", None])
+def test_a_bridge_create_whose_response_is_not_a_bridge_order_fails_and_still_names_the_order(
+    api: FakeApi, product: str | None
+) -> None:
+    created = {**adapt_fixture("created", "created-bridge-deposit"), "product": product}
+    if product is None:
+        del created["product"]
+    api.queue(respond(created))
+    with pytest.raises(WagyuResponseValidationError, match="not a bridge order") as caught:
+        Wagyu(http_client=api.client()).bridges.create(asset="xmr", direction="deposit", recipient="0x1")
+    assert caught.value.operation == "createBridgeOrder"
+    assert (caught.value.created_order_id, caught.value.created_session_id) == (
+        created["orderId"],
+        created["sessionId"],
+    )
+
+
+@pytest.mark.parametrize("assets", [{"key": "xmr"}, "xmr", 7])
+def test_bridge_terms_whose_assets_are_not_a_list_fail_as_a_validation_error(api: FakeApi, assets: Any) -> None:
+    fees = {"depositFeeRate": 0, "withdrawalFeeRate": 0.02, "withdrawalFlat": {}}
+    api.queue(respond({"fees": fees, "assets": assets}))
+    with pytest.raises(WagyuResponseValidationError, match="assets that are not a list"):
+        Wagyu(http_client=api.client()).bridges.terms()
+
+
+def adapt_fixture(group: str, name: str) -> dict[str, Any]:
+    fixture = json.loads((ROOT.parent / "packages" / "sdk" / "test" / "v2-orders.json").read_text())
+    return dict(next(case["wire"] for case in fixture[group] if case["name"] == name))
 
 
 def test_refuses_a_bridge_asset_it_does_not_know_instead_of_guessing_its_decimals(api: FakeApi) -> None:

@@ -25,7 +25,7 @@ import type {
   OrderSummary as WireOrderSummary,
   SwapOrder as WireSwapOrder,
 } from '../src/generated/schemas.ts';
-import type { Order } from '../src/index.ts';
+import type { BridgeTerms, Order } from '../src/index.ts';
 
 interface Case<Wire> {
   readonly name: string;
@@ -639,6 +639,26 @@ describe('the rules of the model', () => {
       undefined,
     );
     expect(page.data).toHaveLength(2);
+  });
+
+  it('types the terms tables as partial: a key the API does not state is absent', () => {
+    // An indexed access type ignores `noUncheckedIndexedAccess`: this compiles only while an entry may be `undefined`.
+    const absent: BridgeTerms['minimums'][string] = undefined;
+    const flat: BridgeTerms['withdrawalFlatFees'][string] = undefined;
+    const fees = { depositFeeRate: 0, withdrawalFeeRate: 0.02, withdrawalFlatXmr: 0, withdrawalFlatTrx: 0 };
+    const terms = toBridgeTerms({ fees: { ...fees, withdrawalFlat: { xmr: 0.0005 } } });
+    expect([terms.minimums['xmr'], terms.withdrawalFlatFees['trx']]).toEqual([absent, flat]);
+  });
+
+  it.each([{ key: 'xmr' }, 'xmr', 7])('fails bridge terms whose assets are %j, not a list', (assets) => {
+    const fees = {
+      depositFeeRate: 0,
+      withdrawalFeeRate: 0.02,
+      withdrawalFlat: {},
+      withdrawalFlatXmr: 0,
+      withdrawalFlatTrx: 0,
+    };
+    expect(() => toBridgeTerms(JSON.parse(JSON.stringify({ fees, assets })))).toThrow(/assets that are not a list/);
   });
 
   it('names a known bridge key on an order in lower case, as the terms do', () => {

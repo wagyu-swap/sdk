@@ -723,6 +723,24 @@ describe('creating and quoting', () => {
     expect(String(error)).toMatch(/the create answered a "bridge" order, not a swap/);
   });
 
+  it.each(['swap', undefined])(
+    'fails a bridge create whose response states product %j, and still names the order it created',
+    async (product) => {
+      const { product: _product, ...rest } = createdWire('created-bridge-deposit');
+      const wireCreated = product === undefined ? rest : { ...rest, product };
+      const api = fakeApi(json(wireCreated));
+      const error = await new Wagyu({ fetch: api.fetch }).bridges
+        .create({ asset: 'xmr', direction: 'deposit', recipient: '0x1' })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(WagyuResponseValidationError);
+      expect(error).toMatchObject({
+        operation: 'createBridgeOrder',
+        createdOrder: { id: rest['orderId'], sessionId: rest['sessionId'] },
+      });
+      expect(String(error)).toMatch(/not a bridge order/);
+    },
+  );
+
   it('fails a created swap whose expected output it cannot format, and still names the order it created', async () => {
     const api = fakeApi(json({ ...createdWire('created-swap'), toTokenDecimals: 37 }));
     const error = await new Wagyu({ fetch: api.fetch }).swaps

@@ -997,6 +997,11 @@ def to_created_swap(
 
 def to_created_bridge(order: Wire, refund_address: str | None = None) -> CreatedBridgeOrder:
     """A new bridge order, as returned by its creation."""
+    # A create that answers another product (or none) made an order this method cannot describe: never type it as a
+    # bridge order, whose deposit address the caller would pay.
+    product = order.get("product")
+    if product != "bridge":
+        raise TypeError(f"the create answered a {json.dumps(product)} order, not a bridge order")
     direction = _bridge_direction(order.get("direction"))
     sent, paid = _bridge_sides(order["asset"], direction)
     withdraw = direction == "withdraw"
@@ -1333,8 +1338,11 @@ def to_bridge_terms(terms: Wire) -> BridgeTerms:
     def decimal_amount(asset: Asset, value: str | None) -> Amount | None:
         return None if value is None else _amount(asset, decimal_to_atomic(value, asset.decimals))
 
+    rows = terms.get("assets")
+    if rows is not None and not isinstance(rows, list):
+        raise TypeError(f"the bridge terms state assets that are not a list: {json.dumps(rows)}")
     out = []
-    for entry in terms.get("assets") or []:
+    for entry in rows or []:
         wire_key = entry.get("key") if _is_record(entry) else None
         if not isinstance(wire_key, str):
             continue

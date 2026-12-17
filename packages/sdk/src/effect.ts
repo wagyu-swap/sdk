@@ -44,7 +44,10 @@ type TaggedErrorClass<Tag extends string, Fields> = new (
 
 /** What a {@link WagyuApiError} carries. */
 export interface ApiErrorFields {
+  /** The API's message, suitable for end users: the same as `shortMessage`. */
   readonly message: string;
+  /** The API's message, suitable for end users, as the Promise client's `WagyuApiError.shortMessage`. */
+  readonly shortMessage: string;
   readonly status: number;
   readonly code: ApiErrorCode;
   readonly operation: OperationId;
@@ -117,6 +120,7 @@ export function toFailure(error: unknown): WagyuFailure {
   if (error instanceof ApiErrorClass) {
     return new WagyuApiError({
       message: error.shortMessage,
+      shortMessage: error.shortMessage,
       status: error.status,
       code: error.code,
       operation: error.operation,

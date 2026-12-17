@@ -254,8 +254,9 @@ with Wagyu() as wagyu:
 - `wagyu.bridges.assets()` lists each coin this SDK version knows that is open in one direction at least, its wrapped
   token, and the fees (`fee_bps`) and minimums in each direction. `wagyu.bridges.terms()` lists the closed ones too
   (`deposit.enabled`, `withdrawal.enabled`), with the fee rates (`deposit_fee_bps`, `withdrawal_fee_bps`) and the flat
-  withdrawal fee and minimum of each asset key the API states (`withdrawal_flat_fees`, `minimums`). Its `assets` are
-  the API's rows, in its order: a key listed twice appears twice, so check every row of a key, not the first.
+  withdrawal fee and minimum of each asset key the API states (`withdrawal_flat_fees`, `minimums`): a key it doesn't
+  state is absent, so read them with `.get`. Its `assets` are the API's rows, in its order: a key listed twice appears
+  twice, so check every row of a key, not the first.
 - `asset` is a bridge asset key such as `"xmr"`, in any case; `wagyu.bridges.assets()` lists the ones the bridge
   offers. An unknown key raises `TypeError`: the SDK never guesses an asset's decimals.
 - A bridge quote's `fee_parts` states its flat fee and its fee at the percentage rate apart (`flat`, `percent`).

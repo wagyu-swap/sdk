@@ -906,10 +906,11 @@ class BridgeTerms(Model):
     """The withdrawal fee rate, in basis points: the wrapped token back to the coin."""
     withdrawal_flat_fees: FrozenMap
     """The flat fee on a withdrawal, per asset key, as a decimal string in the coin's units. Lists every key the API
-    states, including assets this SDK version does not know."""
+    states, including assets this SDK version does not know. A key it does not state is absent: read it with `.get`."""
     minimums: FrozenMap
     """The smallest amount sent, per asset key, as a decimal string in the coin's units: a floor on the gross amount,
-    from which the fees are taken. Lists every key the API states, including assets this SDK version does not know."""
+    from which the fees are taken. Lists every key the API states, including assets this SDK version does not know.
+    Empty when the API states no minimums; a key it does not state is absent: read it with `.get`."""
     assets: tuple[BridgeAsset, ...]
     """Every bridge asset row the API lists whose key this SDK version knows, in its order, including those closed in
     both directions: read `deposit.enabled` and `withdrawal.enabled` before offering one. Empty when the API lists none.

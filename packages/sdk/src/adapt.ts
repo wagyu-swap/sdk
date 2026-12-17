@@ -935,6 +935,12 @@ export function toCreatedSwap(
 
 /** A new bridge order, as returned by its creation. */
 export function toCreatedBridge(order: WireCreatedBridgeOrder, refundAddress: string | null = null): CreatedOrder {
+  // A create that answers another product (or none) made an order this method cannot describe: never type it as a
+  // bridge order, whose deposit address the caller would pay.
+  const product: unknown = order.product;
+  if (product !== 'bridge') {
+    throw new TypeError(`the create answered a ${JSON.stringify(product)} order, not a bridge order`);
+  }
   const direction = bridgeDirection(order.direction);
   const { sent, paid } = bridgeSides(order.asset, direction);
   return {
@@ -1313,7 +1319,11 @@ export function toBridgeTerms(terms: WireBridgeTerms): BridgeTerms {
   const withdrawalFeeBps = fractionToBps(terms.fees.withdrawalFeeRate);
   const decimalAmount = (asset: Asset, value: string | undefined): Amount | null =>
     value === undefined ? null : amountOf(asset, decimalToAtomic(value, asset.decimals));
-  const assets = (terms.assets ?? []).flatMap((row: unknown): BridgeAsset[] => {
+  const rows: unknown = terms.assets ?? [];
+  if (!Array.isArray(rows)) {
+    throw new TypeError(`the bridge terms state assets that are not a list: ${JSON.stringify(rows)}`);
+  }
+  const assets = rows.flatMap((row: unknown): BridgeAsset[] => {
     const { key: wireKey, deposit, withdraw }: WireRecord = isRecord(row) ? row : {};
     if (typeof wireKey !== 'string') return [];
     // Keys match in any case: `XMR` is `xmr`.

@@ -45,6 +45,7 @@ from ._base import gather as _gather
 from ._errors import WagyuApiError, WagyuDepositAddressError, WagyuError, WagyuReadBackError, WagyuTokenError
 from ._model import (
     Asset,
+    AssetRef,
     BridgeAsset,
     BridgeTerms,
     CreatedBridgeOrder,
@@ -75,9 +76,10 @@ from ._operations import OperationId
 from ._units import to_atomic
 
 AnyOrder = SwapOrderModel | BridgeOrderModel | CoinflipOrderModel
-AssetInput = str | tuple[str | int, str] | Asset
+AssetInput = str | tuple[str | int, str] | Asset | AssetRef
 """An asset in a request: a coin by symbol (`"BTC"`), `(chain, token)` with a chain name or id and a token symbol
-or address (`("arbitrum", "USDC")`), or any `Asset` or `Token` the SDK returned."""
+or address (`("arbitrum", "USDC")`), or any `Asset`, `Token` or `AssetRef` the SDK returned (such as an order's
+`swap.to_asset`)."""
 OrderRef = str | AnyOrder
 """An order in a call: the order returned by `create` (it carries `session_id`), any order the SDK read, or an id
 (with `session_id=...` or `recipient=...` beside it)."""
@@ -194,8 +196,8 @@ class Swaps:
         """Quotes a swap. Pass `amount` (what is sent) or `to_amount` (what must arrive) as a decimal string such as
         `"0.01"`.
 
-        Assets are `"BTC"`, `("arbitrum", "USDC")`, `("ethereum", "0x…")`, or any `Asset` the SDK returned. Free, moves
-        no funds, and retried on rate limits and outages.
+        Assets are `"BTC"`, `("arbitrum", "USDC")`, `("ethereum", "0x…")`, or any `Asset` or `AssetRef` the SDK
+        returned. Free, moves no funds, and retried on rate limits and outages.
 
         Orders are created for the amount sent: after a `to_amount` quote, pass `amount=quote.from_.formatted` to
         `swaps.create`. The API may reject a `to_amount` quote with `invalid_request` when it cannot compute it in time
@@ -444,7 +446,7 @@ class Swaps:
                     f'"{value}" is not a coin the SDK knows by symbol: name its chain, as in ("ethereum", "{value}")'
                 )
             return coin
-        if isinstance(value, Asset):
+        if isinstance(value, Asset | AssetRef):
             return self._lookup(value.chain_id, value.token, direction, options)
         if isinstance(value, tuple) and len(value) == 2:
             chain, token = value
