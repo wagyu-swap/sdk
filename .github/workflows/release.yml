@@ -44,6 +44,11 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Set up uv
+        # astral-sh/setup-uv@v10.4.1 (docs:check type-checks the Python blocks of the docs)
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+        with:
+          python-version: "3.13"
       - run: pnpm install --frozen-lockfile
       # Lint, types, tests, build and the public surface check.
       - run: pnpm check
