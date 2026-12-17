@@ -55,6 +55,8 @@ describe('requests', () => {
       feeBps: 200,
       minimumUsd: '25',
       belowMinimum: false,
+      // A swap quote's fees are in `fees`: it has no bridge fee parts.
+      feeParts: null,
     });
     const [request] = api.requests;
     const contract: { servers: { url: string }[] } = JSON.parse(
@@ -873,7 +875,7 @@ describe('cancellation', () => {
 
 /**
  * Operations the SDK deliberately leaves to `wagyu.raw.request`: the coinflip tables (a first-party product whose
- * schema still changes) and the node list (no caller). Identical to RAW_ONLY in the Python suite.
+ * schema still changes). Identical to RAW_ONLY in the Python suite.
  */
 const RAW_ONLY = [
   'cashOutCoinflip',
@@ -881,7 +883,6 @@ const RAW_ONLY = [
   'createCoinflipOrder',
   'getCoinflipTerms',
   'getRecentCoinflipRounds',
-  'listNodes',
   'placeCoinflipBet',
   'reopenCoinflip',
   'resolveCoinflip',

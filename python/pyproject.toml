@@ -1,6 +1,6 @@
 [project]
 name = "wagyu-sdk"
-version = "1.8.0"
+version = "1.9.0"
 description = "Monero (XMR) swap API SDK for Python: quote, create and track cross-chain swaps (BTC, ETH, SOL, USDT, USDC and more to and from XMR) and the native Monero bridge (XMR ⇄ HXMR on Hyperliquid). Sync and async. No API key."
 readme = "README.md"
 license = "MIT"

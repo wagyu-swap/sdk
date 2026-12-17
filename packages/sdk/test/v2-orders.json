@@ -110,6 +110,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -242,6 +248,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -387,6 +399,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -514,6 +532,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -649,6 +673,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -776,6 +806,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -905,6 +941,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -1032,6 +1074,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -1163,6 +1211,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -1306,6 +1360,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -1432,6 +1492,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -1560,6 +1626,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -1687,6 +1759,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -1813,6 +1891,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -1942,6 +2026,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -2069,6 +2159,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -5590,6 +5686,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -5793,6 +5895,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -5931,6 +6039,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -6077,6 +6191,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -6478,6 +6598,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -6638,6 +6764,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -6806,6 +6938,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -6963,6 +7101,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -7114,6 +7258,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -7256,6 +7406,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -7397,6 +7553,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -7563,6 +7725,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -7714,6 +7882,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -7842,6 +8016,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -7968,6 +8148,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -8214,6 +8400,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -8437,6 +8629,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -8592,6 +8790,12 @@
             "formatted": "0.774",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -8732,6 +8936,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -8990,6 +9200,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -9250,6 +9466,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -9420,6 +9642,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -9585,6 +9813,12 @@
             "formatted": "0.387",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -9730,6 +9964,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -9912,6 +10152,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -10059,6 +10305,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -10196,6 +10448,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -10323,6 +10581,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -10452,6 +10716,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -10463,6 +10733,118 @@
             "formatted": "1.29",
             "usd": null
           },
+          "received": null,
+          "route": [],
+          "execution": null
+        }
+      }
+    },
+    {
+      "name": "swap-no-expected-output",
+      "wire": {
+        "orderId": "SWNOEXPECT",
+        "product": "swap",
+        "status": "awaiting_deposit",
+        "chainId": 0,
+        "toAddress": "0x7e5f00000000000000000000000000000000a11c",
+        "depositAddress": "8BxExampleMoneroSubaddress",
+        "fromChainId": 0,
+        "depositChainId": 0,
+        "fromToken": "XMR",
+        "depositToken": "XMR",
+        "fromTokenSymbol": "XMR",
+        "depositTokenSymbol": "XMR",
+        "fromTokenDecimals": 12,
+        "depositTokenDecimals": 12,
+        "fromAmount": "1000000000000",
+        "depositAmount": "1000000000000",
+        "toChainId": 42161,
+        "toToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "toTokenSymbol": "USDC",
+        "toTokenDecimals": 6,
+        "expiresAt": "2026-11-27T13:00:00.000Z",
+        "amountUsd": 600.5,
+        "customerState": {
+          "kind": "awaiting_deposit"
+        },
+        "createdAt": "2026-11-27T12:00:00.000Z",
+        "updatedAt": "2026-11-27T13:00:00.000Z",
+        "errorMessage": null,
+        "coinflipLost": false,
+        "hasReview": false
+      },
+      "expected": {
+        "id": "SWNOEXPECT",
+        "type": "swap",
+        "status": "awaiting_deposit",
+        "stage": null,
+        "nextAction": null,
+        "notice": null,
+        "final": false,
+        "payoutAddressPosition": null,
+        "failureReason": null,
+        "refundAddress": null,
+        "refundRecovery": null,
+        "rewards": null,
+        "createdAt": "2026-11-27T12:00:00.000Z",
+        "updatedAt": "2026-11-27T13:00:00.000Z",
+        "recipient": {
+          "chainId": 42161,
+          "address": "0x7e5f00000000000000000000000000000000a11c"
+        },
+        "payees": [
+          {
+            "chainId": 42161,
+            "address": "0x7e5f00000000000000000000000000000000a11c",
+            "shareBps": 10000,
+            "received": null,
+            "payout": null
+          }
+        ],
+        "delivery": null,
+        "autoDelete": null,
+        "deposit": {
+          "address": "8BxExampleMoneroSubaddress",
+          "addressForms": [],
+          "amount": {
+            "asset": {
+              "chainId": 0,
+              "token": "XMR",
+              "symbol": "XMR",
+              "decimals": 12
+            },
+            "atomic": "1000000000000",
+            "formatted": "1",
+            "usd": "600.5"
+          },
+          "expiresAt": "2026-11-27T13:00:00.000Z",
+          "observed": false,
+          "arrived": null,
+          "confirmations": null
+        },
+        "transactions": [],
+        "fees": [],
+        "feeTotalUsd": null,
+        "swap": {
+          "from": {
+            "asset": {
+              "chainId": 0,
+              "token": "XMR",
+              "symbol": "XMR",
+              "decimals": 12
+            },
+            "atomic": "1000000000000",
+            "formatted": "1",
+            "usd": "600.5"
+          },
+          "to": null,
+          "toAsset": {
+            "chainId": 42161,
+            "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "symbol": "USDC",
+            "decimals": 6
+          },
+          "quotedTo": null,
           "received": null,
           "route": [],
           "execution": null
@@ -10608,6 +10990,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -10728,6 +11116,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -10739,6 +11133,111 @@
             "formatted": "1.29",
             "usd": null
           },
+          "received": null,
+          "route": [],
+          "execution": null
+        }
+      }
+    },
+    {
+      "name": "created-swap-no-expected-output",
+      "type": "swap",
+      "wire": {
+        "orderId": "SWNEW005",
+        "product": "swap",
+        "sessionId": "3f6e2a9c-1b7d-4e0a-9c2f-8d1e5b7a4c65",
+        "status": "awaiting_deposit",
+        "customerState": {
+          "kind": "awaiting_deposit"
+        },
+        "depositAddress": "8BxExampleMoneroSubaddress",
+        "depositChainId": 0,
+        "depositToken": "XMR",
+        "depositTokenSymbol": "XMR",
+        "depositTokenDecimals": 12,
+        "depositAmount": "1000000000000",
+        "toChainId": 42161,
+        "toToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "toTokenSymbol": "USDC",
+        "toTokenDecimals": 6,
+        "toAddress": "0x7e5f00000000000000000000000000000000a11c",
+        "expectedOutput": null,
+        "amountUsd": 160,
+        "expiresAt": "2026-11-27T13:00:00.000Z"
+      },
+      "expected": {
+        "id": "SWNEW005",
+        "sessionId": "3f6e2a9c-1b7d-4e0a-9c2f-8d1e5b7a4c65",
+        "type": "swap",
+        "status": "awaiting_deposit",
+        "stage": null,
+        "nextAction": null,
+        "notice": null,
+        "final": false,
+        "payoutAddressPosition": null,
+        "recipient": {
+          "chainId": 42161,
+          "address": "0x7e5f00000000000000000000000000000000a11c"
+        },
+        "payees": [
+          {
+            "chainId": 42161,
+            "address": "0x7e5f00000000000000000000000000000000a11c",
+            "shareBps": 10000,
+            "received": null,
+            "payout": null
+          }
+        ],
+        "delivery": null,
+        "autoDelete": false,
+        "refundAddress": null,
+        "deposit": {
+          "address": "8BxExampleMoneroSubaddress",
+          "addressForms": [],
+          "amount": {
+            "asset": {
+              "chainId": 0,
+              "token": "XMR",
+              "symbol": "XMR",
+              "decimals": 12
+            },
+            "atomic": "1000000000000",
+            "formatted": "1",
+            "usd": "160"
+          },
+          "expiresAt": "2026-11-27T13:00:00.000Z",
+          "observed": false,
+          "arrived": null,
+          "confirmations": null
+        },
+        "failureReason": null,
+        "refundRecovery": null,
+        "rewards": null,
+        "transactions": [],
+        "fees": [],
+        "feeTotalUsd": null,
+        "createdAt": null,
+        "updatedAt": null,
+        "swap": {
+          "from": {
+            "asset": {
+              "chainId": 0,
+              "token": "XMR",
+              "symbol": "XMR",
+              "decimals": 12
+            },
+            "atomic": "1000000000000",
+            "formatted": "1",
+            "usd": "160"
+          },
+          "to": null,
+          "toAsset": {
+            "chainId": 42161,
+            "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "symbol": "USDC",
+            "decimals": 6
+          },
+          "quotedTo": null,
           "received": null,
           "route": [],
           "execution": null
@@ -10850,6 +11349,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -11250,6 +11755,12 @@
           "formatted": "1.29",
           "usd": null
         },
+        "toAsset": {
+          "chainId": 0,
+          "token": "XMR",
+          "symbol": "XMR",
+          "decimals": 12
+        },
         "transactions": [
           {
             "type": "payout",
@@ -11342,6 +11853,12 @@
           "formatted": "1.29",
           "usd": null
         },
+        "toAsset": {
+          "chainId": 0,
+          "token": "XMR",
+          "symbol": "XMR",
+          "decimals": 12
+        },
         "transactions": [],
         "expiresAt": null,
         "createdAt": "2026-11-27T12:00:00.000Z",
@@ -11385,6 +11902,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [],
         "expiresAt": null,
         "createdAt": "2026-11-27T12:00:00.000Z",
@@ -11469,6 +11987,12 @@
           "formatted": "1.29",
           "usd": null
         },
+        "toAsset": {
+          "chainId": 0,
+          "token": "XMR",
+          "symbol": "XMR",
+          "decimals": 12
+        },
         "transactions": [
           {
             "type": "deposit",
@@ -11530,6 +12054,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [],
         "expiresAt": "2026-11-27T13:00:00.000Z",
         "createdAt": "2026-11-27T12:00:00.000Z",
@@ -11583,6 +12108,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [
           {
             "type": "deposit",
@@ -11642,6 +12168,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [
           {
             "type": "deposit",
@@ -11682,6 +12209,7 @@
         "payees": [],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [],
         "expiresAt": null,
         "createdAt": null,
@@ -11742,6 +12270,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [
           {
             "type": "deposit",
@@ -11789,6 +12318,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [],
         "expiresAt": null,
         "createdAt": null,
@@ -11837,6 +12367,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [],
         "expiresAt": null,
         "createdAt": "2026-11-27T12:00:00.000Z",
@@ -11906,6 +12437,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [],
         "expiresAt": "2026-11-27T13:00:00.000Z",
         "createdAt": "2026-11-27T12:00:00.000Z",
@@ -11961,6 +12493,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [],
         "expiresAt": "2026-11-27T12:00:00.000Z",
         "createdAt": "2026-11-27T12:00:00.000Z",
@@ -12010,6 +12543,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [],
         "expiresAt": "2026-11-27T12:00:00.000Z",
         "createdAt": "2026-11-27T12:00:00.000Z",
@@ -12059,6 +12593,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [],
         "expiresAt": null,
         "createdAt": "2026-11-27T12:00:00.000Z",
@@ -12106,6 +12641,77 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
+        "transactions": [],
+        "expiresAt": null,
+        "createdAt": "2026-11-27T12:00:00.000Z",
+        "updatedAt": "2026-11-27T13:00:00.000Z"
+      }
+    },
+    {
+      "name": "summary-swap-no-expected-output",
+      "wire": {
+        "orderId": "SW12",
+        "product": "swap",
+        "status": "awaiting_deposit",
+        "chainId": 0,
+        "toAddress": "0x7e5f00000000000000000000000000000000a11c",
+        "depositAddress": "8BxExampleMoneroSubaddress",
+        "createdAt": "2026-11-27T12:00:00.000Z",
+        "updatedAt": "2026-11-27T13:00:00.000Z",
+        "fromChainId": 0,
+        "fromToken": "XMR",
+        "fromTokenSymbol": "XMR",
+        "fromTokenDecimals": 12,
+        "fromAmount": "1000000000000",
+        "toChainId": 42161,
+        "toToken": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "customerState": {
+          "kind": "awaiting_deposit"
+        },
+        "depositObserved": false
+      },
+      "expected": {
+        "id": "SW12",
+        "type": "swap",
+        "status": "awaiting_deposit",
+        "stage": null,
+        "nextAction": null,
+        "notice": null,
+        "final": false,
+        "payoutAddressPosition": null,
+        "depositObserved": false,
+        "recipient": {
+          "chainId": 42161,
+          "address": "0x7e5f00000000000000000000000000000000a11c"
+        },
+        "payees": [
+          {
+            "chainId": 42161,
+            "address": "0x7e5f00000000000000000000000000000000a11c",
+            "shareBps": 10000,
+            "received": null,
+            "payout": null
+          }
+        ],
+        "from": {
+          "asset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
+          "atomic": "1000000000000",
+          "formatted": "1",
+          "usd": null
+        },
+        "to": null,
+        "toAsset": {
+          "chainId": 42161,
+          "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "symbol": null,
+          "decimals": null
+        },
         "transactions": [],
         "expiresAt": null,
         "createdAt": "2026-11-27T12:00:00.000Z",
@@ -12151,6 +12757,7 @@
         ],
         "from": null,
         "to": null,
+        "toAsset": null,
         "transactions": [],
         "expiresAt": null,
         "createdAt": "2026-11-27T12:00:00.000Z",
@@ -12289,6 +12896,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -12454,6 +13067,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -12590,6 +13209,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -12728,6 +13353,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -12864,6 +13495,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -13002,6 +13639,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -13131,6 +13774,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -13259,6 +13908,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -13411,6 +14066,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -13561,6 +14222,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -13713,6 +14380,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -13848,6 +14521,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -13985,6 +14664,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -14136,6 +14821,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -14301,6 +14992,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -14465,6 +15162,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -14624,6 +15327,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -14752,6 +15461,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -14889,6 +15604,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -15024,6 +15745,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -15161,6 +15888,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -15297,6 +16030,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -15432,6 +16171,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -15558,6 +16303,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -15710,6 +16461,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -15860,6 +16617,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -16012,6 +16775,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -16146,6 +16915,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -16278,6 +17053,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -16409,6 +17190,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -16539,6 +17326,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -16672,6 +17465,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -16801,6 +17600,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -16933,6 +17738,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -17063,6 +17874,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -17195,6 +18012,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -17342,6 +18165,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -17471,6 +18300,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -17482,6 +18317,114 @@
             "formatted": "1.29",
             "usd": null
           },
+          "received": null,
+          "route": [],
+          "execution": null
+        }
+      }
+    },
+    {
+      "name": "malformed-to-token-empty",
+      "wire": {
+        "orderId": "SWBAD-to-token-empty",
+        "product": "swap",
+        "status": "processing",
+        "chainId": 0,
+        "toAddress": "<Monero address>",
+        "depositAddress": "bc1qexampledepositaddress0000000000000000000",
+        "fromChainId": 20000000000001,
+        "depositChainId": 20000000000001,
+        "fromToken": "bitcoin",
+        "depositToken": "bitcoin",
+        "fromTokenSymbol": "BTC",
+        "depositTokenSymbol": "BTC",
+        "fromTokenDecimals": 8,
+        "depositTokenDecimals": 8,
+        "fromAmount": "1000000",
+        "depositAmount": "1000000",
+        "toChainId": 0,
+        "toToken": "",
+        "toTokenSymbol": "XMR",
+        "toTokenDecimals": 12,
+        "expiresAt": "2026-11-27T13:00:00.000Z",
+        "amountUsd": 600.5,
+        "customerState": {
+          "kind": "action_required",
+          "action": "refund_address"
+        },
+        "createdAt": "2026-11-27T12:00:00.000Z",
+        "updatedAt": "2026-11-27T13:00:00.000Z",
+        "errorMessage": null,
+        "coinflipLost": false,
+        "hasReview": false
+      },
+      "expected": {
+        "id": "SWBAD-to-token-empty",
+        "type": "swap",
+        "status": "processing",
+        "stage": null,
+        "nextAction": "refund_address",
+        "notice": null,
+        "final": false,
+        "payoutAddressPosition": null,
+        "failureReason": null,
+        "refundAddress": null,
+        "refundRecovery": null,
+        "rewards": null,
+        "createdAt": "2026-11-27T12:00:00.000Z",
+        "updatedAt": "2026-11-27T13:00:00.000Z",
+        "recipient": {
+          "chainId": 0,
+          "address": "<Monero address>"
+        },
+        "payees": [
+          {
+            "chainId": 0,
+            "address": "<Monero address>",
+            "shareBps": 10000,
+            "received": null,
+            "payout": null
+          }
+        ],
+        "delivery": null,
+        "autoDelete": null,
+        "deposit": {
+          "address": "bc1qexampledepositaddress0000000000000000000",
+          "addressForms": [],
+          "amount": {
+            "asset": {
+              "chainId": 20000000000001,
+              "token": "bitcoin",
+              "symbol": "BTC",
+              "decimals": 8
+            },
+            "atomic": "1000000",
+            "formatted": "0.01",
+            "usd": "600.5"
+          },
+          "expiresAt": "2026-11-27T13:00:00.000Z",
+          "observed": false,
+          "arrived": null,
+          "confirmations": null
+        },
+        "transactions": [],
+        "fees": [],
+        "feeTotalUsd": null,
+        "swap": {
+          "from": {
+            "asset": {
+              "chainId": 20000000000001,
+              "token": "bitcoin",
+              "symbol": "BTC",
+              "decimals": 8
+            },
+            "atomic": "1000000",
+            "formatted": "0.01",
+            "usd": "600.5"
+          },
+          "to": null,
+          "toAsset": null,
+          "quotedTo": null,
           "received": null,
           "route": [],
           "execution": null
@@ -17572,6 +18515,7 @@
             "usd": "600.5"
           },
           "to": null,
+          "toAsset": null,
           "quotedTo": null,
           "received": null,
           "route": [],
@@ -17810,6 +18754,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -18016,6 +18966,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -18150,6 +19106,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -18281,6 +19243,12 @@
             "formatted": "1.29",
             "usd": null
           },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
+          },
           "quotedTo": {
             "asset": {
               "chainId": 0,
@@ -18408,6 +19376,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {
@@ -18600,6 +19574,12 @@
             "atomic": "1290000000000",
             "formatted": "1.29",
             "usd": null
+          },
+          "toAsset": {
+            "chainId": 0,
+            "token": "XMR",
+            "symbol": "XMR",
+            "decimals": 12
           },
           "quotedTo": {
             "asset": {

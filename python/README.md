@@ -107,6 +107,9 @@ dollars; `order.rewards` the Wagyu points the order earns; `order.payees` every 
 [Split payouts](#split-payouts-and-a-payout-delay)), `order.delivery` its payout delay and `order.auto_delete` whether a
 swap was created with `auto_delete` (owner session reads only, else None). `order.swap`, `order.bridge` and `order.coinflip` hold the
 product details (`order.swap.to` is revised to what actually arrived; `order.swap.quoted_to` keeps the original quote).
+`order.swap.to_asset` names the asset the order pays out (`chain_id`, `token`, and `symbol` and `decimals` when
+stated), even when `order.swap.to` is None because the order states no expected output yet: check it against what was
+asked before paying a created swap. A listed order has the same `to_asset`.
 
 Amounts the order doesn't fully describe are None rather than guessed: `order.swap.from_` when the order doesn't state
 the asset sent, bridge amounts for a bridge asset this SDK version doesn't know, and a refund's amount when its asset's
@@ -134,6 +137,8 @@ if current.next_action == "refund_address" and recovery and recovery.phase == "a
 
 `suggested_address` is only an offer: an address the order already has on that chain (for `table_deposit`, the table's
 payout address). Nothing is sent to it until the customer confirms it and you submit it; never submit it silently.
+The order `set_refund_address` returns also has `saved_refund_address`: the address as the API's answer to the write
+echoed it (None when the answer does not state it).
 
 `set_refund_address`, `set_payout_address` and `continue_with_deposit` save the change, then read the order back. If
 only the read fails, they raise a `WagyuReadBackError` whose message says the change was saved (`__cause__` is the
@@ -246,10 +251,14 @@ with Wagyu() as wagyu:
 - A fee waiver applies only when **one** address sends all the wrapped tokens of a withdrawal; tokens from several
   senders pay the standard fee. `sender_address` on `create` is a hint: the fee follows the sender verified on-chain.
 - `direction="deposit"` goes the other way: send the coin to `order.deposit.address`.
-- `wagyu.bridges.assets()` lists each coin this SDK version knows, its wrapped token, and the fees (`fee_bps`) and
-  minimums in each direction.
-- `asset` is a bridge asset key such as `"xmr"`; `wagyu.bridges.assets()` lists the ones the bridge offers. An unknown
-  key raises `TypeError`: the SDK never guesses an asset's decimals.
+- `wagyu.bridges.assets()` lists each coin this SDK version knows that is open in one direction at least, its wrapped
+  token, and the fees (`fee_bps`) and minimums in each direction. `wagyu.bridges.terms()` lists the closed ones too
+  (`deposit.enabled`, `withdrawal.enabled`), with the fee rates (`deposit_fee_bps`, `withdrawal_fee_bps`) and the flat
+  withdrawal fee and minimum of each asset key the API states (`withdrawal_flat_fees`, `minimums`). Its `assets` are
+  the API's rows, in its order: a key listed twice appears twice, so check every row of a key, not the first.
+- `asset` is a bridge asset key such as `"xmr"`, in any case; `wagyu.bridges.assets()` lists the ones the bridge
+  offers. An unknown key raises `TypeError`: the SDK never guesses an asset's decimals.
+- A bridge quote's `fee_parts` states its flat fee and its fee at the percentage rate apart (`flat`, `percent`).
 - `orders.deposit` raises `WagyuDepositAddressError` with `reason` `order_ended` if the order ends first, or `max_wait`
   if `max_wait` (seconds) passes before the address is ready.
 
@@ -281,20 +290,21 @@ so the output shows up; it adds no handler to `wagyu_sdk`.
 | Resource         | Methods                                                                                                                                                        |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wagyu.swaps`    | `quote`, `create`, `assets`, `tokens`, `terms`, `recent`, `route_stats`                                                                                        |
-| `wagyu.bridges`  | `quote`, `create`, `assets`, `recent`                                                                                                                          |
+| `wagyu.bridges`  | `quote`, `create`, `assets`, `terms`, `recent`                                                                                                                 |
 | `wagyu.orders`   | `get`, `watch`, `wait`, `deposit`, `list`, `fills`, `set_refund_address`, `set_payout_address`, `continue_with_deposit`, `delete`, `review`, `set_review`      |
 | `wagyu.points`   | `get(address)`: an address's points balance (`total`, `rank`, volume), as decimal strings; `leaderboard`.                                                      |
 | `wagyu.stats`    | `daily`: order counts and volume per day.                                                                                                                      |
+| `wagyu.nodes`    | `list`: Monero nodes for a self-custody wallet, in order of priority (a plain list, not paginated).                                                            |
 | `wagyu.notice()` | The site-wide notice, or None.                                                                                                                                 |
 | `wagyu.raw`      | `request(operation_id, ...)`: the API's raw JSON, for the operations the model doesn't cover (see [Raw-only operations](#raw-only-operations)). Not versioned. |
 
 The names match the [TypeScript SDK](https://github.com/wagyu-swap/sdk/tree/main/packages/sdk), in snake_case, except
 for address validation and the `realtime` watch option, which are in the TypeScript SDK only. The resource classes are
-exported (`Swaps`, `Bridges`, `Orders`, `Points`, `Stats`, `Raw`, and `AsyncSwaps`... for `AsyncWagyu`), and
+exported (`Swaps`, `Bridges`, `Orders`, `Points`, `Stats`, `Nodes`, `Raw`, and `AsyncSwaps`... for `AsyncWagyu`), and
 `OperationId` lists the operation ids `raw.request` takes. Every method takes
 `options={"timeout": ..., "max_retries": ..., "headers": ..., "integrator_key": ...}` for a single call (see
-[Per-call headers](#per-call-headers)). A list (`tokens`, `list`, `fills`) yields every item in a loop, or returns one
-page: `.page()` on `Wagyu`, `await` on `AsyncWagyu`.
+[Per-call headers](#per-call-headers)). A paginated list (`swaps.tokens`, `orders.list`, `orders.fills`) yields every item in a
+loop, or returns one page: `.page()` on `Wagyu`, `await` on `AsyncWagyu`.
 
 A listed order (`OrderSummary`) has `stage`, `next_action`, `notice`, `deposit_observed`, its `transactions` and
 `expires_at`. A summary is a hint: when the list states a row's customer state, `status`, `stage`, `next_action` and
@@ -338,9 +348,11 @@ swaps = wagyu.swaps.recent()  # recently completed swaps
 bridges = wagyu.bridges.recent()  # recently completed bridge orders
 routes = wagyu.swaps.route_stats().routes  # median seconds per route over the last `window_days` days
 stats = wagyu.stats.daily(days=30)  # per UTC day, plus `last_24h` and `total`
+nodes = wagyu.nodes.list()  # Monero nodes for a self-custody wallet, in order of priority
 ```
 
 - `limit` and `days` take the bounds and defaults the [API reference](https://docs.wagyu.xyz/api-reference) states.
+- `wagyu.nodes.list()` names each node as `host:port` or a full URL. Nothing says a node is up: try them in order.
 - A `RecentOrder`'s `key` tells rows apart across polls. It is not an order id: it opens no order. Its sides have a
   `symbol`, and a `chain_id` and an `amount` (`atomic`, `formatted`) when the row states them, but no token address, so
   they are not `Amount`s.
@@ -370,7 +382,6 @@ purpose:
 | Operations                                                                                                                                                           | Why                                                                                                                             |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `getCoinflipTerms`, `getRecentCoinflipRounds`, `createCoinflipOrder`, `placeCoinflipBet`, `cashOutCoinflip`, `reopenCoinflip`, `resolveCoinflip`, `coinflipPresence` | Coinflip tables answer only approved integrations, and their schema still changes. A coinflip order reads through `orders.get`. |
-| `listNodes`                                                                                                                                                          | Monero node endpoints for a self-custody wallet: not part of a swap.                                                            |
 
 A raw write the SDK doesn't know to be safe to resend (every coinflip write except `coinflipPresence`) is sent once: when
 it fails with `outcome_unknown`, or is cancelled after it was sent, it may have taken effect.

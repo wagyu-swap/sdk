@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import time
 from asyncio import sleep as _sleep
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
@@ -45,6 +46,7 @@ from ._errors import WagyuApiError, WagyuDepositAddressError, WagyuError, WagyuR
 from ._model import (
     Asset,
     BridgeAsset,
+    BridgeTerms,
     CreatedBridgeOrder,
     CreatedSwapOrder,
     DailyStats,
@@ -58,6 +60,7 @@ from ._model import (
     Quote,
     ReadyDeposit,
     RecentOrder,
+    RefundAddressSetOrder,
     RouteStats,
     SiteNotice,
     SwapAssets,
@@ -581,11 +584,28 @@ class AsyncBridges:
         return order
 
     async def assets(self, *, options: RequestOptions | None = None) -> list[BridgeAsset]:
-        """The bridge's assets: each coin, its wrapped token, and the fees and minimums in each direction.
+        """The bridge's assets that are open in one direction at least: each coin, its wrapped token, and the fees and
+        minimums in each direction.
 
-        Lists only the assets this SDK version knows."""
+        Lists only the assets this SDK version knows. `terms` lists the closed ones too."""
         reply = await self._transport.exchange("getBridgeTerms", options=options)
         return translate("getBridgeTerms", adapt.to_bridge_assets, reply)
+
+    async def terms(self, *, options: RequestOptions | None = None) -> BridgeTerms:
+        """The bridge's terms: the deposit and withdrawal fee rates, the flat withdrawal fee and the minimum of each
+        asset key the API states, and each asset row the API lists whose key this SDK version knows, in its order, open
+        or closed (`deposit.enabled`, `withdrawal.enabled`). `assets` is empty when the API lists none, and a key the
+        API lists twice appears twice, as stated: check every row of a key, not the first. Asset keys are lower-case,
+        whatever case the API answers in. Retried on rate limits and outages.
+
+        Example:
+            terms = await wagyu.bridges.terms()
+            xmr = [asset for asset in terms.assets if asset.key == "xmr"]
+            if not any(asset.withdrawal.enabled for asset in xmr):
+                print("XMR withdrawals are not open now")
+        """
+        reply = await self._transport.exchange("getBridgeTerms", options=options)
+        return translate("getBridgeTerms", adapt.to_bridge_terms, reply)
 
     async def recent(self, *, options: RequestOptions | None = None) -> list[RecentOrder]:
         """Recently completed bridge orders, as a public feed shows them: no customer, and no order to open (`key` is a
@@ -840,9 +860,10 @@ class AsyncOrders:
 
     async def set_refund_address(
         self, order: OrderRef, address: str, *, session_id: str | None = None, options: RequestOptions | None = None
-    ) -> AnyOrder:
+    ) -> RefundAddressSetOrder:
         """Sets the refund address when the order asks for one (`next_action == "refund_address"`): an address on
-        `order.refund_recovery.chain_id`, the chain the refund is paid on. Returns the updated order.
+        `order.refund_recovery.chain_id`, the chain the refund is paid on. Returns the updated order, with
+        `saved_refund_address`: the address as the API's answer to the write echoed it, which is what it saved.
 
         The address is saved first, then the order is read back (retried like any read). If only that read fails, this
         raises a WagyuReadBackError (not a connection or API error, so code that retries those does not send the
@@ -856,19 +877,21 @@ class AsyncOrders:
         Example:
             if order.next_action == "refund_address" and order.refund_recovery:
                 updated = await wagyu.orders.set_refund_address(order, refund_address)
-                print(updated.next_action, updated.refund_recovery.phase if updated.refund_recovery else None)
+                print(updated.saved_refund_address, updated.next_action)
         """
         order_id, session = owner_session(order, session_id)
-        await self._transport.send(
+        answer = await self._transport.send(
             "submitRefundAddress",
             path={"id": order_id},
             body={"refundAddress": address},
             session_id=session,
             options=options,
         )
-        return await self._read_back(
+        saved = adapt.to_saved_refund_address(answer)
+        updated = await self._read_back(
             order_id, session, "submitRefundAddress", f"the refund address of {order_id} was saved", options
         )
+        return adapt.with_saved_refund_address(updated, saved)
 
     async def set_payout_address(
         self,
@@ -1063,6 +1086,28 @@ class AsyncPoints:
         return translate("getPointsLeaderboard", adapt.to_leaderboard, reply)
 
 
+class AsyncNodes:
+    """Monero nodes for a self-custody wallet."""
+
+    def __init__(self, transport: AsyncTransport) -> None:
+        self._transport = transport
+
+    async def list(self, *, options: RequestOptions | None = None) -> builtins.list[str]:
+        """The monerod endpoints the API recommends, in order of priority, each as `host:port` or a full URL. Nothing
+        says they are up: try them in order and fail over to the next. Public: no session needed. Retried on rate
+        limits and outages.
+
+        Raises WagyuApiError when the API refuses the read, WagyuConnectionError when no response arrives.
+
+        Example:
+            for node in await wagyu.nodes.list():  # may be empty
+                if try_connect(node):
+                    break
+        """
+        reply = await self._transport.exchange("listNodes", options=options)
+        return translate("listNodes", adapt.to_nodes, reply)
+
+
 class AsyncStats:
     """Protocol statistics."""
 
@@ -1138,6 +1183,8 @@ class AsyncWagyu:
     """Wagyu points: what an address has earned, and the leaderboard."""
     stats: AsyncStats
     """Protocol statistics."""
+    nodes: AsyncNodes
+    """Monero nodes for a self-custody wallet."""
     raw: AsyncRaw
     """The API's raw JSON responses, without the SDK's model."""
 
@@ -1193,6 +1240,7 @@ class AsyncWagyu:
         self.orders = AsyncOrders(self._transport, types)
         self.points = AsyncPoints(self._transport)
         self.stats = AsyncStats(self._transport)
+        self.nodes = AsyncNodes(self._transport)
         self.raw = AsyncRaw(self._transport)
 
     def with_options(

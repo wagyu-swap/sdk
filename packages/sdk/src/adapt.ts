@@ -6,10 +6,12 @@
 //   `status`. A state, notice or action this version does not know reads as documented in model.ts, never as a guess.
 // - A descriptive value this version does not know (a route leg's status, a fill's side…) reads as `null`.
 // - A field the model types `X | null` is `null` when the wire leaves it out: never `undefined`.
-// - An amount is formatted only with decimals that are an integer from 0 to 255; a 1.1 field whose decimals or amount
-//   cannot be read is `null` on its own and never fails the read.
+// - An amount is formatted only with decimals that are an integer from 0 to 255, and an amount in an order's output asset
+//   (expected, quoted, received or paid out, without a `deliveredToken`) only with output decimals from 0 to 36, as the
+//   contract's `TokenDecimals`; a 1.1 field whose decimals or amount cannot be read is `null` on its own and never fails
+//   the read.
 
-import { bridgeAssets, nativeAsset } from './assets.ts';
+import { bridgeAssets, knownBridgeKey, nativeAsset } from './assets.ts';
 import { CHAINS, transactionUrl } from './chains.ts';
 import { FINAL_ORDER_STATUSES } from './generated/operations.ts';
 import type {
@@ -24,12 +26,14 @@ import type {
   HyperliquidFill as WireFill,
   HyperliquidFillPage as WireFillPage,
   PointsLeaderboard as WireLeaderboard,
+  MoneroNodes as WireNodes,
   OrderList as WireOrderList,
   OrderReview as WireOrderReview,
   OrderSummary as WireOrderSummary,
   PointsBalance as WirePoints,
   ProtocolStats as WireProtocolStats,
   RecentOrderList as WireRecentOrderList,
+  RefundAddressAccepted as WireRefundAddressAccepted,
   RouteLeg as WireRouteLeg,
   RouteStats as WireRouteStats,
   SwapAssets as WireSwapAssets,
@@ -42,8 +46,10 @@ import type {
 import type {
   Amount,
   Asset,
+  AssetRef,
   BridgeAsset,
   BridgeOrder,
+  BridgeTerms,
   CoinflipOrder,
   CreatedOrder,
   DailyStats,
@@ -67,6 +73,7 @@ import type {
   PointsBalance,
   Quote,
   QuoteDelivery,
+  QuoteFeeParts,
   QuotePayees,
   RecentOrder,
   RecentSide,
@@ -223,6 +230,46 @@ function assetOf(
 ): Asset | null {
   if (chainId === null || chainId === undefined || token === undefined || decimals === undefined) return null;
   return { chainId, token, symbol: symbol ?? token, decimals };
+}
+
+/** The most decimals the contract's `TokenDecimals` allows: an {@link AssetRef} states no others. */
+const MAX_TOKEN_DECIMALS = 36;
+
+/**
+ * The asset a response names by its chain and token, with its symbol and decimals when it states them, or `null`
+ * without a readable chain (a non-negative integer, as the contract's `ChainId`) and token. Decimals outside the
+ * contract's `TokenDecimals` (an integer from 0 to 36) read as `null`. Unlike {@link assetOf}, it needs no decimals: it
+ * describes no amount.
+ */
+function assetRefOf(chainId: unknown, token: unknown, symbol: unknown, decimals: unknown): AssetRef | null {
+  const id = integer(chainId);
+  const address = text(token);
+  if (id === null || id < 0 || address === null) return null;
+  const places = integer(decimals);
+  const readable = places !== null && places >= 0 && places <= MAX_TOKEN_DECIMALS ? places : null;
+  return { chainId: id, token: address, symbol: text(symbol), decimals: readable };
+}
+
+/** The output fields an order, a created order or a list row may state. */
+interface WireOutput {
+  readonly toChainId?: unknown;
+  readonly toToken?: unknown;
+  readonly toTokenSymbol?: unknown;
+  readonly toTokenDecimals?: unknown;
+}
+
+/**
+ * The asset an order pays out, read once for both of its uses: `ref` names it (see {@link assetRefOf}), and `asset` is
+ * the asset its amounts are in, only when `ref` states its decimals. An output amount is never formatted with decimals
+ * the reference does not state (outside the contract's 0 to 36, or not an integer): it reads as `null`.
+ */
+function outputAssetOf(order: WireOutput): { ref: AssetRef | null; asset: Asset | null } {
+  const ref = assetRefOf(order.toChainId, order.toToken, order.toTokenSymbol, order.toTokenDecimals);
+  const asset =
+    ref !== null && ref.decimals !== null
+      ? { chainId: ref.chainId, token: ref.token, symbol: ref.symbol ?? ref.token, decimals: ref.decimals }
+      : null;
+  return { ref, asset };
 }
 
 /** A list row's status from its wire status, when it states no customer state. A newer one reads as `processing`. */
@@ -620,7 +667,7 @@ function swapOrder(order: WireSwapOrder): SwapOrder {
     assetOf(order.fromChainId, order.fromToken, order.fromTokenSymbol, order.fromTokenDecimals) ??
     depositAsset ??
     nativeAsset(order.fromChainId);
-  const toAsset = assetOf(order.toChainId, order.toToken, order.toTokenSymbol, order.toTokenDecimals);
+  const { ref: toRef, asset: toAsset } = outputAssetOf(order);
   const delivered: unknown = order.deliveredToken;
   // A delivered token that does not state its chain, token and decimals describes no amount: never the quoted asset's.
   const deliveredAsset = delivered === null || delivered === undefined ? toAsset : deliveredTokenAsset(delivered);
@@ -679,6 +726,7 @@ function swapOrder(order: WireSwapOrder): SwapOrder {
       from: fromAmount,
       // Once a deposit of another amount than asked arrives, the API revises the estimate to what arrived.
       to: amountIfReadable(toAsset, fundedExpectedOutput) ?? quoted,
+      toAsset: toRef,
       quotedTo: quoted,
       received,
       route: legs,
@@ -687,9 +735,19 @@ function swapOrder(order: WireSwapOrder): SwapOrder {
   };
 }
 
+/**
+ * A bridge order's asset key: lower-case when this SDK version knows it (`XMR` reads as `xmr`, as `bridges.terms` and
+ * `bridges.assets` state it), otherwise as the API sent it. An order that states no key as a string fails the read: its
+ * `bridge.asset` is a string.
+ */
+function bridgeKeyOf(asset: unknown): string {
+  if (typeof asset !== 'string') throw new TypeError(`the bridge order states no asset key: ${JSON.stringify(asset)}`);
+  return knownBridgeKey(asset) ?? asset;
+}
+
 /** The asset sent and the asset paid out by a bridge order, or `null`s for a bridge asset the SDK does not know. */
 function bridgeSides(
-  key: string,
+  key: unknown,
   direction: BridgeOrder['bridge']['direction'],
   wrappedSymbol?: string | null,
 ): { sent: Asset | null; paid: Asset | null } {
@@ -757,7 +815,7 @@ function bridgeOrder(order: WireBridgeOrder): BridgeOrder {
     ],
     fees,
     feeTotalUsd: feeTotal(fees),
-    bridge: { asset: order.asset, direction, from, to },
+    bridge: { asset: bridgeKeyOf(order.asset), direction, from, to },
   };
 }
 
@@ -828,20 +886,23 @@ export function toCreatedSwap(
   deliveryWindow: number | null = null,
   autoDelete = false,
 ): CreatedOrder {
+  // A create that answers another product made an order this method cannot describe: never type it as a swap.
+  const product: unknown = order.product;
+  if (product !== 'swap') throw new TypeError(`the create answered a ${JSON.stringify(product)} order, not a swap`);
   const depositAsset: Asset = {
     chainId: order.depositChainId,
     token: order.depositToken,
     symbol: order.depositTokenSymbol,
     decimals: order.depositTokenDecimals,
   };
-  const toAsset: Asset = {
-    chainId: order.toChainId,
-    token: order.toToken,
-    symbol: order.toTokenSymbol,
-    decimals: order.toTokenDecimals,
-  };
+  // The output asset describes amounts only with readable decimals; without them, `swap.toAsset` still names it. A
+  // created order is about to be paid: an expected output it cannot format fails the read rather than reading as none.
+  const { ref: toRef, asset: toAsset } = outputAssetOf(order);
+  if (order.expectedOutput && !toAsset) {
+    throw new TypeError('the created swap states an expected output without readable decimals for its asset');
+  }
   const depositAmount = amountOf(depositAsset, order.depositAmount, order.amountUsd);
-  const quoted = order.expectedOutput ? amountOf(toAsset, order.expectedOutput) : null;
+  const quoted = toAsset && order.expectedOutput ? amountOf(toAsset, order.expectedOutput) : null;
   const { payees }: WireRecord = order;
   return {
     id: order.orderId,
@@ -863,6 +924,7 @@ export function toCreatedSwap(
     swap: {
       from: depositAmount,
       to: quoted,
+      toAsset: toRef,
       quotedTo: quoted,
       received: null,
       route: [],
@@ -892,7 +954,7 @@ export function toCreatedBridge(order: WireCreatedBridgeOrder, refundAddress: st
     refundAddress,
     deposit: deposit(order, order.direction === 'withdraw' ? order.xmr1DepositAddress : order.depositAddress, null),
     ...EMPTY,
-    bridge: { asset: order.asset, direction, from: null, to: null },
+    bridge: { asset: bridgeKeyOf(order.asset), direction, from: null, to: null },
   };
 }
 
@@ -978,7 +1040,7 @@ export function toSummary(order: WireOrderSummary): OrderSummary | null {
   const type: unknown = order.product;
   if (!isOneOf(PRODUCTS, type)) return null;
   const fromAsset = assetOf(order.fromChainId, order.fromToken, order.fromTokenSymbol, order.fromTokenDecimals);
-  const toAsset = assetOf(order.toChainId, order.toToken, order.toTokenSymbol, order.toTokenDecimals);
+  const { ref: toRef, asset: toAsset } = outputAssetOf(order);
   const { depositAsset, depositChainId, payoutChainId } = summarySides(order);
   const { customerState: state } = order;
   const { depositObserved }: WireRecord = order;
@@ -1007,6 +1069,7 @@ export function toSummary(order: WireOrderSummary): OrderSummary | null {
     from: fromAsset && order.fromAmount ? amountOf(fromAsset, order.fromAmount, order.amountUsd) : null,
     // The quote's output: lists don't state the revision an order read makes once another amount arrives.
     to: toAsset && order.expectedOutput ? amountOf(toAsset, order.expectedOutput) : null,
+    toAsset: toRef,
     transactions: [
       ...transaction('deposit', depositChainId, order.depositTxHash),
       ...payoutTransactions(payees, ownPayout),
@@ -1115,7 +1178,14 @@ export function toSwapQuote(
     available: true,
     payees: quotePayees(quote.payees, to),
     delivery: quoteDelivery(quote.delivery),
+    feeParts: null,
   };
+}
+
+/** A bridge quote's flat and percentage fees, in the asset sent: each `null` unless it is an atomic amount. */
+function bridgeFeeParts(quote: WireBridgeQuote, sent: Asset): QuoteFeeParts {
+  const { flatFeeAtomic, percentFeeAtomic }: WireRecord = quote;
+  return { flat: amountIfReadable(sent, flatFeeAtomic), percent: amountIfReadable(sent, percentFeeAtomic) };
 }
 
 /** A bridge quote. An asset or direction this SDK version does not know fails the read. */
@@ -1135,6 +1205,7 @@ export function toBridgeQuote(quote: WireBridgeQuote): Quote {
     available: quote.available ?? true,
     payees: ONE_PAYEE,
     delivery: null,
+    feeParts: bridgeFeeParts(quote, sent),
   };
 }
 
@@ -1208,38 +1279,74 @@ function payoutTokens(value: unknown): SwapPayoutTokens | null {
   };
 }
 
-/** The bridge's assets and their rules, for the assets this SDK version knows. */
-export function toBridgeAssets(terms: WireBridgeTerms): BridgeAsset[] {
-  const minimums: WireRecord = terms.minimums ?? {};
-  const flat: WireRecord = terms.fees.withdrawalFlat;
-  const decimalAmount = (asset: Asset, value: unknown): Amount | null =>
-    typeof value === 'number' || typeof value === 'string'
-      ? amountOf(asset, decimalToAtomic(value, asset.decimals))
-      : null;
-  // Only assets open in at least one direction: a closed bridge is not an option.
-  return (terms.assets ?? []).flatMap((entry): BridgeAsset[] => {
-    const assets = bridgeAssets(entry.key);
-    if (!assets || !(entry.deposit || entry.withdraw)) return [];
-    const { native, wrapped } = assets;
+/**
+ * A per-asset table of the bridge terms, keyed by lower-case asset key, each value a decimal string. A value that is
+ * neither a non-negative finite number nor a decimal string is left out; so is a key that repeats another in another
+ * case (the first one stands).
+ */
+function perAsset(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  const table = new Map<string, string>();
+  for (const [key, amount] of Object.entries(value)) {
+    const lower = key.trim().toLowerCase();
+    const decimal =
+      isFiniteNumber(amount) && amount >= 0
+        ? numberToDecimal(amount)
+        : typeof amount === 'string' && /^\d+(\.\d+)?$/.test(amount)
+          ? amount
+          : null;
+    if (decimal !== null && !table.has(lower)) table.set(lower, decimal);
+  }
+  // `fromEntries` defines each key as its own property, whatever it is (even `__proto__`).
+  return Object.fromEntries(table);
+}
+
+/**
+ * The bridge's terms: the fee rates, the per-asset tables, and each asset row whose key this SDK version knows, in the
+ * API's order, open or closed. A row whose key is not a string is left out; a flag that is not `true` reads as closed.
+ * A key the API lists twice is listed twice, each row as stated: never one picked over the other.
+ */
+export function toBridgeTerms(terms: WireBridgeTerms): BridgeTerms {
+  const minimums = perAsset(terms.minimums);
+  const withdrawalFlatFees = perAsset(terms.fees.withdrawalFlat);
+  const depositFeeBps = fractionToBps(terms.fees.depositFeeRate);
+  const withdrawalFeeBps = fractionToBps(terms.fees.withdrawalFeeRate);
+  const decimalAmount = (asset: Asset, value: string | undefined): Amount | null =>
+    value === undefined ? null : amountOf(asset, decimalToAtomic(value, asset.decimals));
+  const assets = (terms.assets ?? []).flatMap((row: unknown): BridgeAsset[] => {
+    const { key: wireKey, deposit, withdraw }: WireRecord = isRecord(row) ? row : {};
+    if (typeof wireKey !== 'string') return [];
+    // Keys match in any case: `XMR` is `xmr`.
+    const key = wireKey.trim().toLowerCase();
+    const known = bridgeAssets(key);
+    if (!known) return [];
+    const { native, wrapped } = known;
     return [
       {
-        key: entry.key,
+        key,
         native,
         wrapped,
         deposit: {
-          enabled: entry.deposit,
-          feeBps: fractionToBps(terms.fees.depositFeeRate),
-          minimum: decimalAmount(native, minimums[entry.key]),
+          enabled: deposit === true,
+          feeBps: depositFeeBps,
+          minimum: decimalAmount(native, minimums[key]),
         },
         withdrawal: {
-          enabled: entry.withdraw,
-          feeBps: fractionToBps(terms.fees.withdrawalFeeRate),
-          flatFee: decimalAmount(native, flat[entry.key]),
-          minimum: decimalAmount(wrapped, minimums[entry.key]),
+          enabled: withdraw === true,
+          feeBps: withdrawalFeeBps,
+          flatFee: decimalAmount(native, withdrawalFlatFees[key]),
+          minimum: decimalAmount(wrapped, minimums[key]),
         },
       },
     ];
   });
+  return { depositFeeBps, withdrawalFeeBps, withdrawalFlatFees, minimums, assets };
+}
+
+/** The bridge's assets and their rules, for the assets this SDK version knows that are open in one direction at least. */
+export function toBridgeAssets(terms: WireBridgeTerms): BridgeAsset[] {
+  // A bridge closed in both directions is not an option: `toBridgeTerms` keeps it.
+  return toBridgeTerms(terms).assets.filter((asset) => asset.deposit.enabled || asset.withdrawal.enabled);
 }
 
 type WireToken = WireTokenPage['tokens'][number];
@@ -1308,8 +1415,15 @@ export function toPointsBalance(points: WirePoints): PointsBalance {
     eligibleVolumeUsd: cents(points.eligibleOrderVolumeUsd),
     bonusVolumeUsd: cents(points.bonusVolumeUsd),
     pointsPerUsd: numberToDecimal(points.formula.pointsPerUsd),
+    formulaLabel: formulaLabelOf(points.formula),
     lastOrderAt: points.lastOrderAt ?? null,
   };
+}
+
+/** The points formula's label, or `null` when it is not a non-empty string. */
+function formulaLabelOf(formula: WireRecord): string | null {
+  const { label } = formula;
+  return text(label);
 }
 
 /** The points leaderboard, read like {@link toPointsBalance}. A rank or order count that is not an integer fails it. */
@@ -1322,8 +1436,15 @@ export function toLeaderboard(leaderboard: WireLeaderboard): LeaderboardEntry[] 
     volumeUsd: cents(entry.volumeUsd),
     eligibleVolumeUsd: cents(entry.eligibleOrderVolumeUsd),
     bonusVolumeUsd: cents(entry.bonusVolumeUsd),
+    totalVolume: totalVolumeOf(entry),
     lastOrderAt: entry.lastOrderAt ?? null,
   }));
+}
+
+/** A leaderboard row's `totalVolume` as a decimal string, not rounded to the cent; `null` when not a finite number. */
+function totalVolumeOf(entry: WireRecord): string | null {
+  const { totalVolume } = entry;
+  return isFiniteNumber(totalVolume) ? numberToDecimal(totalVolume) : null;
 }
 
 /** One side of a recent order. An amount without readable decimals, or not an atomic integer, reads as `null`. */
@@ -1339,15 +1460,36 @@ function recentSide(symbol: string, chainId: unknown, atomic: unknown, decimals:
 /** Recently completed orders of a public feed. The wire `orderId` is a row key, not an order id: it becomes `key`. */
 export function toRecentOrders(list: WireRecentOrderList): RecentOrder[] {
   return list.map((row) => {
-    const { fromChainId, fromAmount, fromTokenDecimals, toChainId, toAmount, toTokenDecimals }: WireRecord = row;
+    const { status, fromChainId, fromAmount, fromTokenDecimals, toChainId, toAmount, toTokenDecimals }: WireRecord =
+      row;
     return {
       key: row.orderId,
+      status: oneOf(STATUSES, status),
       from: recentSide(row.from, fromChainId, fromAmount, fromTokenDecimals),
       to: recentSide(row.to, toChainId, toAmount, toTokenDecimals),
       createdAt: row.createdAt ?? null,
       completedAt: row.completedAt ?? null,
     };
   });
+}
+
+/**
+ * The Monero nodes the API recommends, in its order of priority. A response without a list fails the read; an entry
+ * that is not a non-empty string is left out.
+ */
+export function toNodes(response: WireNodes): string[] {
+  const { nodes }: WireRecord = response;
+  if (!Array.isArray(nodes)) throw new TypeError('the response states no list of nodes');
+  return nodes.flatMap((node: unknown) => {
+    const readable = text(node);
+    return readable === null ? [] : [readable];
+  });
+}
+
+/** The refund address the API's answer to `submitRefundAddress` echoes, or `null` when it states none as a string. */
+export function toSavedRefundAddress(response: WireRefundAddressAccepted): string | null {
+  const { refundAddress }: WireRecord = isRecord(response) ? response : {};
+  return text(refundAddress);
 }
 
 /** The measured execution times of swap routes, each side as an asset `swaps.quote` takes. */

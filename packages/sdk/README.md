@@ -144,6 +144,8 @@ if (current.nextAction === 'refund_address' && recovery?.phase === 'address_requ
 
 `suggestedAddress` is only an offer: an address the order already has on that chain (for `table_deposit`, the table's
 payout address). Nothing is sent to it until the customer confirms it and you submit it; never submit it silently.
+The order `setRefundAddress` returns also has `savedRefundAddress`: the address as the API's answer to the write
+echoed it (`null` when the answer does not state it).
 
 `setRefundAddress`, `setPayoutAddress` and `continueWithDeposit` save the change, then read the order back. If only the
 read fails, they reject with a `WagyuReadBackError` whose message says the change was saved (its `cause` is the read's
@@ -158,6 +160,10 @@ When a deposit of another amount than asked arrives, `deposit.arrived` is what a
 estimate for that amount, more or less than the quote; `swap.quotedTo` keeps the original quote. Show `swap.to`. If less
 arrived, `notice.type` is `below_expected` and `continueWithDeposit(order)` goes ahead with what arrived: only for
 `below_expected`. Bridge and coinflip reads don't state what arrived: their `deposit.arrived` is always `null`.
+
+`swap.toAsset` names the asset the order pays out (`chainId`, `token`, and `symbol` and `decimals` when stated), even
+when `swap.to` is `null` because the order states no expected output yet. Check it against what was asked before
+paying a created swap. A listed order has the same `toAsset`.
 
 `failureReason` says why a `failed` order failed, as the API states it. Show it as a detail, not as the headline:
 `status`, `stage` and `nextAction` say what the customer sees.
@@ -263,16 +269,17 @@ const quick = wagyu.withOptions({ timeout: 5_000 }); // a copy with one setting 
 | Resource         | Methods                                                                                                                                                  |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wagyu.swaps`    | `quote`, `create`, `assets`, `tokens`, `terms`, `recent`, `routeStats`                                                                                   |
-| `wagyu.bridges`  | `quote`, `create`, `assets`, `recent`                                                                                                                    |
+| `wagyu.bridges`  | `quote`, `create`, `assets`, `terms`, `recent`                                                                                                           |
 | `wagyu.orders`   | `get`, `watch`, `wait`, `deposit`, `list`, `fills`, `setRefundAddress`, `setPayoutAddress`, `continueWithDeposit`, `delete`, `review`, `setReview`       |
 | `wagyu.points`   | `get(address)`: an address's points balance (`total`, `rank`, volume); `leaderboard`.                                                                    |
 | `wagyu.stats`    | `daily`: order counts and volume per day.                                                                                                                |
+| `wagyu.nodes`    | `list`: Monero nodes for a self-custody wallet, in order of priority (an array, not paginated).                                                          |
 | `wagyu.notice()` | The site-wide notice (`info`, `warning`, `outage`), or `null`.                                                                                           |
 | `wagyu.raw`      | `request(operationId, …)`: the API's raw JSON (`unknown`), for the operations the model doesn't cover (see [Raw-only operations](#raw-only-operations)). |
 
 Every method takes an optional last argument, `{ signal, timeout, maxRetries, headers, integratorKey }` (see
-[Per-call headers](#per-call-headers)). A list (`tokens`, `list`, `fills`) returns one page when awaited and every item
-when iterated:
+[Per-call headers](#per-call-headers)). A paginated list (`swaps.tokens`, `orders.list`, `orders.fills`) returns one page when
+awaited and every item when iterated:
 
 ```ts
 const page = await wagyu.swaps.tokens({ q: 'usdt' }); // { data, nextCursor }
@@ -327,9 +334,11 @@ const swaps = await wagyu.swaps.recent(); // recently completed swaps
 const bridges = await wagyu.bridges.recent(); // recently completed bridge orders
 const { routes } = await wagyu.swaps.routeStats(); // median seconds per route over the last `windowDays` days
 const stats = await wagyu.stats.daily({ days: 30 }); // per UTC day, plus `last24h` and `total`
+const nodes = await wagyu.nodes.list(); // Monero nodes for a self-custody wallet, in order of priority
 ```
 
 - `limit` and `days` take the bounds and defaults the [API reference](https://docs.wagyu.xyz/api-reference) states.
+- `wagyu.nodes.list()` names each node as `host:port` or a full URL. Nothing says a node is up: try them in order.
 - A `RecentOrder`'s `key` tells rows apart across polls. It is not an order id: it opens no order. Its sides have a
   `symbol`, and a `chainId` and an `amount` (`atomic`, `formatted`) when the row states them, but no token address, so
   they are not `Amount`s.
@@ -372,10 +381,14 @@ const done = await wagyu.orders.wait(order);
   senders pay the standard fee. `senderAddress` on `create` is a hint: the fee follows the sender verified on-chain.
 - `direction: 'deposit'` goes the other way: send the coin to `order.deposit.address` and the wrapped token arrives at
   `recipient`.
-- `wagyu.bridges.assets()` lists each coin this SDK version knows, its wrapped token, and the fees (`feeBps`) and
-  minimums in each direction.
-- `asset` is a bridge asset key such as `'xmr'`; `wagyu.bridges.assets()` lists the ones the bridge offers. An unknown
-  key throws a `TypeError`: the SDK never guesses an asset's decimals.
+- `wagyu.bridges.assets()` lists each coin this SDK version knows that is open in one direction at least, its wrapped
+  token, and the fees (`feeBps`) and minimums in each direction. `wagyu.bridges.terms()` lists the closed ones too
+  (`deposit.enabled`, `withdrawal.enabled`), with the fee rates (`depositFeeBps`, `withdrawalFeeBps`) and the flat
+  withdrawal fee and minimum of each asset key the API states (`withdrawalFlatFees`, `minimums`). Its `assets` are the
+  API's rows, in its order: a key listed twice appears twice, so check every row of a key, not the first.
+- `asset` is a bridge asset key such as `'xmr'`, in any case; `wagyu.bridges.assets()` lists the ones the bridge offers.
+  An unknown key throws a `TypeError`: the SDK never guesses an asset's decimals.
+- A bridge quote's `feeParts` states its flat fee and its fee at the percentage rate apart (`flat`, `percent`).
 - `orders.deposit` throws a `WagyuDepositAddressError` with `reason` `order_ended` if the order ends first (never send
   to it), or `max_wait` if `maxWait` passes before the address is ready.
 
@@ -508,7 +521,6 @@ addressExposure('zcash', address); // 'shielded' (u1…, zs1…) or 'transparent
 | Operations                                                                                                                                                           | Why                                                                                                                             |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `getCoinflipTerms`, `getRecentCoinflipRounds`, `createCoinflipOrder`, `placeCoinflipBet`, `cashOutCoinflip`, `reopenCoinflip`, `resolveCoinflip`, `coinflipPresence` | Coinflip tables answer only approved integrations, and their schema still changes. A coinflip order reads through `orders.get`. |
-| `listNodes`                                                                                                                                                          | Monero node endpoints for a self-custody wallet: not part of a swap.                                                            |
 
 A raw write the SDK doesn't know to be safe to resend (every coinflip write except `coinflipPresence`) is sent once: when
 it fails with `outcomeUnknown`, or is aborted after it was sent, it may have taken effect.

@@ -3,7 +3,7 @@ import { TokenCache } from './assets.ts';
 import { ORDER_EVENTS_PATH } from './generated/realtime.ts';
 import type { SiteNotice } from './model.ts';
 import { Realtime } from './realtime.ts';
-import { Bridges, Orders, OrderTypes, Points, Stats, Swaps } from './resources.ts';
+import { Bridges, Nodes, Orders, OrderTypes, Points, Stats, Swaps } from './resources.ts';
 import { type Call, type OperationId, type RequestOptions, Transport, type WagyuOptions } from './transport.ts';
 
 /**
@@ -51,6 +51,8 @@ export class Wagyu {
   readonly points: Points;
   /** Protocol statistics. */
   readonly stats: Stats;
+  /** Monero nodes for a self-custody wallet. */
+  readonly nodes: Nodes;
   /** The API's raw JSON responses, without the SDK's model. */
   readonly raw: RawClient;
 
@@ -72,6 +74,7 @@ export class Wagyu {
     this.orders = new Orders(transport, types, realtime);
     this.points = new Points(transport);
     this.stats = new Stats(transport);
+    this.nodes = new Nodes(transport);
     this.raw = { request: (operation, call, requestOptions) => transport.send(operation, call, requestOptions) };
   }
 

@@ -4,6 +4,7 @@ import {
   DEFAULT_ORDER_LIST_LIMIT,
   toBridgeAssets,
   toBridgeQuote,
+  toBridgeTerms,
   toCreatedBridge,
   toCreatedCoinflip,
   toCreatedSwap,
@@ -143,7 +144,7 @@ describe('a field the model types X | null is null, never undefined', () => {
         '{"asset":"xmr","direction":"deposit","grossAtomic":"10","netAtomic":"9","feeAtomic":"1","minimumAtomic":"1","belowMinimum":false}',
       ),
     );
-    expect(quote).toMatchObject({ feeBps: null, available: true });
+    expect(quote).toMatchObject({ feeBps: null, available: true, feeParts: { flat: null, percent: null } });
     expect(undefinedPaths(quote)).toEqual([]);
   });
 
@@ -567,6 +568,172 @@ describe('the rules of the model', () => {
     expect(order.type === 'swap' && order.swap.from).toBeNull();
   });
 
+  it('names the asset paid out without an expected output, never as a zero amount', () => {
+    const order = get('swap-no-expected-output');
+    expect(order.type === 'swap' && order.swap.to).toBeNull();
+    expect(order.type === 'swap' && order.swap.quotedTo).toBeNull();
+    expect(order.type === 'swap' && order.swap.toAsset).toEqual({
+      chainId: 42161,
+      token: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
+      symbol: 'USDC',
+      decimals: 6,
+    });
+    const row = fixture.summaries.find((entry) => entry.name === 'summary-swap-no-expected-output');
+    if (!row) throw new Error('no fixture summary-swap-no-expected-output');
+    const summary = toSummary(row.wire);
+    expect(summary?.to).toBeNull();
+    // The row states neither the symbol nor the decimals: the asset is named without them.
+    expect(summary?.toAsset).toEqual({
+      chainId: 42161,
+      token: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
+      symbol: null,
+      decimals: null,
+    });
+    // An order that names no output token names no asset.
+    const empty = fixture.malformed.find((entry) => entry.name === 'malformed-to-token-empty');
+    const read = empty && toOrder(empty.wire);
+    expect(read?.type === 'swap' && read.swap.toAsset).toBeNull();
+  });
+
+  it('states in an output asset reference only what the contract allows', () => {
+    const row = fixture.summaries.find((entry) => entry.name === 'summary-swap-no-expected-output');
+    if (!row) throw new Error('no fixture summary-swap-no-expected-output');
+    expect(toSummary({ ...row.wire, toChainId: -1 })?.toAsset).toBeNull();
+    expect(toSummary({ ...row.wire, toTokenSymbol: 'USDC', toTokenDecimals: 37 })?.toAsset).toMatchObject({
+      symbol: 'USDC',
+      decimals: null,
+    });
+  });
+
+  it('names a created swap’s output asset without its symbol and decimals, and never guesses them', () => {
+    const entry = fixture.created.find((each) => each.name === 'created-swap-no-expected-output');
+    if (entry?.type !== 'swap') throw new Error('no fixture created-swap-no-expected-output');
+    const { toTokenSymbol: _symbol, toTokenDecimals: _decimals, ...bare } = entry.wire;
+    const read: WireCreatedSwapOrder = JSON.parse(JSON.stringify(bare));
+    const created = toCreatedSwap(read);
+    expect(created.type === 'swap' && created.swap.to).toBeNull();
+    expect(created.type === 'swap' && created.swap.toAsset).toEqual({
+      chainId: 42161,
+      token: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
+      symbol: null,
+      decimals: null,
+    });
+    // An expected output it cannot format fails the read: its decimals are never guessed.
+    expect(() => toCreatedSwap({ ...read, expectedOutput: '1000000' })).toThrow(/without readable decimals/);
+  });
+
+  /** A fixture case's wire, as JSON a response could carry (so a test can give a field a value the spec does not). */
+  const caseWire = (group: 'orders' | 'summaries' | 'created', name: string): Record<string, unknown> => {
+    const entry = fixture[group].find((each) => each.name === name);
+    if (!entry) throw new Error(`no fixture ${name}`);
+    return JSON.parse(JSON.stringify(entry.wire));
+  };
+
+  it.each([7, null, ['xmr']])('reads a listed bridge order whose asset key is %j as an unknown asset', (asset) => {
+    const row = { ...caseWire('summaries', 'summary-bridge-completed'), asset };
+    const summary = toSummary(JSON.parse(JSON.stringify(row)));
+    expect(summary?.transactions[0]?.chainId).toBeNull();
+    const page = toOrderPage(
+      JSON.parse(JSON.stringify({ orders: [row, caseWire('summaries', 'summary-bridge-awaiting')] })),
+      0,
+      undefined,
+    );
+    expect(page.data).toHaveLength(2);
+  });
+
+  it('names a known bridge key on an order in lower case, as the terms do', () => {
+    const terms = toBridgeTerms({
+      fees: {
+        depositFeeRate: 0,
+        withdrawalFeeRate: 0.02,
+        withdrawalFlat: { xmr: 0.0005 },
+        withdrawalFlatXmr: 0,
+        withdrawalFlatTrx: 0,
+      },
+      minimums: { xmr: 0.01 },
+    });
+    const order = toOrder(
+      JSON.parse(JSON.stringify({ ...caseWire('orders', 'bridge-deposit-completed'), asset: 'XMR' })),
+    );
+    expect(order.type === 'bridge' && order.bridge.asset).toBe('xmr');
+    expect(order).toEqual(toOrder(JSON.parse(JSON.stringify(caseWire('orders', 'bridge-deposit-completed')))));
+    expect(order.type === 'bridge' && terms.minimums[order.bridge.asset]).toBe('0.01');
+    const created = toCreatedBridge(
+      JSON.parse(JSON.stringify({ ...caseWire('created', 'created-bridge-deposit'), asset: 'Xmr' })),
+    );
+    expect(created.type === 'bridge' && created.bridge.asset).toBe('xmr');
+    // A key this version does not know stays as the API sent it.
+    const unknown = toOrder(
+      JSON.parse(JSON.stringify({ ...caseWire('orders', 'bridge-deposit-completed'), asset: 'BTC' })),
+    );
+    expect(unknown.type === 'bridge' && unknown.bridge.asset).toBe('BTC');
+  });
+
+  it.each([7, null, ['xmr']])('fails an order read or a created order whose bridge key is %j', (asset) => {
+    const order = JSON.parse(JSON.stringify({ ...caseWire('orders', 'bridge-deposit-completed'), asset }));
+    expect(() => toOrder(order)).toThrow(/the bridge order states no asset key/);
+    const created = JSON.parse(JSON.stringify({ ...caseWire('created', 'created-bridge-deposit'), asset }));
+    expect(() => toCreatedBridge(created)).toThrow(/the bridge order states no asset key/);
+  });
+
+  it.each([
+    [0, 0],
+    [36, 36],
+    [37, null],
+    [-1, null],
+    [6.5, null],
+    [true, null],
+  ])('reads output decimals of %j once, for the reference and the amounts', (decimals, readable) => {
+    const order = toOrder(
+      JSON.parse(JSON.stringify({ ...caseWire('orders', 'swap-awaiting'), toTokenDecimals: decimals })),
+    );
+    if (order.type !== 'swap') throw new Error('not a swap');
+    expect(order.swap.toAsset?.decimals).toBe(readable);
+    expect(order.swap.to === null).toBe(readable === null);
+    if (order.swap.to) expect(order.swap.to.asset.decimals).toBe(readable);
+    const summary = toSummary(
+      JSON.parse(JSON.stringify({ ...caseWire('summaries', 'summary-swap'), toTokenDecimals: decimals })),
+    );
+    expect(summary?.toAsset?.decimals).toBe(readable);
+    expect(summary?.to === null).toBe(readable === null);
+    const created = JSON.parse(JSON.stringify({ ...caseWire('created', 'created-swap'), toTokenDecimals: decimals }));
+    if (readable === null) {
+      // A created swap is about to be paid: an expected output it cannot format fails the read.
+      expect(() => toCreatedSwap(created)).toThrow(/without readable decimals/);
+    } else {
+      const read = toCreatedSwap(created);
+      expect(read.type === 'swap' && read.swap.to?.asset.decimals).toBe(readable);
+    }
+  });
+
+  it.each([
+    [12, '1.288'],
+    [36, '0.000000000000000000000001288'],
+    [37, null],
+  ])(
+    'formats what a swap received in its output asset only with output decimals it reads (%j)',
+    (decimals, formatted) => {
+      const order = toOrder(
+        JSON.parse(JSON.stringify({ ...caseWire('orders', 'swap-completed-full'), toTokenDecimals: decimals })),
+      );
+      if (order.type !== 'swap') throw new Error('not a swap');
+      expect(order.swap.received?.formatted ?? null).toBe(formatted);
+      expect(order.transactions.find((each) => each.type === 'payout')?.amount?.formatted ?? null).toBe(formatted);
+      expect(order.payees.map((payee) => payee.received?.formatted ?? null)).toEqual([formatted]);
+      // A delivered token states its own decimals: they are read as any other asset's.
+      const delivered = toOrder(
+        JSON.parse(
+          JSON.stringify({
+            ...caseWire('orders', 'swap-completed-full'),
+            toTokenDecimals: decimals,
+            deliveredToken: { chainId: 0, token: 'XMR', symbol: 'XMR', decimals: 12 },
+          }),
+        ),
+      );
+      expect(delivered.type === 'swap' && delivered.swap.received?.formatted).toBe('1.288');
+    },
+  );
+
   it('lists only the bridge assets this SDK version knows', () => {
     const terms = {
       assets: [
@@ -605,8 +772,14 @@ describe('the rules of the model', () => {
       eligibleVolumeUsd: '12000.5',
       bonusVolumeUsd: '0',
       pointsPerUsd: '1.1',
+      formulaLabel: 'example',
       lastOrderAt: null,
     });
+    // A label that is not a non-empty string is not stated.
+    expect(toPointsBalance({ ...wire, formula: { pointsPerUsd: 1.1, label: '' } }).formulaLabel).toBeNull();
+    expect(
+      toPointsBalance(JSON.parse(JSON.stringify({ ...wire, formula: { pointsPerUsd: 1.1 } }))).formulaLabel,
+    ).toBeNull();
     // Dollar volumes are rounded to the cent, half away from zero; points stay exact.
     const rounded = toPointsBalance({
       ...wire,

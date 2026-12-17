@@ -3,6 +3,46 @@
 From 1.2.0, the Python SDK has the version number of the `@wagyu-swap/sdk` release whose model and methods it has.
 1.0.0 has those of `@wagyu-swap/sdk` 1.1.0.
 
+## 1.9.0
+
+The model and methods of `@wagyu-swap/sdk` 1.9.0: what the API already returns, read into the model instead of dropped.
+Every change adds a field or a method: nothing existing changes shape. Each new field of an existing model defaults to
+None, so a dump or a construction from 1.8.0 still validates.
+
+- `SwapOrder.swap.to_asset` and `OrderSummary.to_asset` (`AssetRef`: `chain_id`, `token`, `symbol`, `decimals`): the
+  asset the order pays out, named even when it states no expected output yet (`swap.to` and `to` are then None, never a
+  zero amount). `symbol` and `decimals` are None when the response does not state them (decimals that are not an
+  integer within the contract's 0 to 36 included). Check it before paying a created swap.
+- The output decimals are read once, for `to_asset` and the output amounts alike: an order or a listed order whose
+  output decimals are not an integer from 0 to 36 (`true` included) reads `swap.to`, `swap.quoted_to` and `to` as None,
+  never an amount formatted with them (1.8.0 formatted 37 to 255, read `true` as 1, and failed the read past 255). So
+  do the amounts received in that asset, when the order states no `deliveredToken`: `swap.received`, the payout
+  transaction's `amount` and each payee's `received`. A created swap that states an expected output with such
+  decimals raises `WagyuResponseValidationError`.
+- `swaps.create` reads the response's `product`: a response that is not a swap raises `WagyuResponseValidationError`
+  (its `created_order_id` and `created_session_id` name the order), instead of being typed as a swap.
+- `wagyu.nodes.list()`: the Monero nodes the API recommends for a self-custody wallet (`GET /v2/nodes`), in order of
+  priority. `listNodes` is no longer raw-only.
+- `bridges.terms()` (`BridgeTerms`): the deposit and withdrawal fee rates in basis points, the flat withdrawal fee and
+  the minimum of each asset key the API states (`withdrawal_flat_fees`, `minimums`: read-only `FrozenMap`s of
+  decimal strings, hashed by their contents, that dump as JSON objects and honour a nested `include` or `exclude`),
+  and each asset row whose key this SDK version knows, in the API's order, closed ones included (`deposit.enabled`,
+  `withdrawal.enabled`). `bridges.assets()` still lists the open ones only.
+- Bridge asset keys match in any case (`XMR` is `xmr`) wherever the API states one: terms, quotes and orders. A bridge
+  order states a key this version knows in lower case (`bridge.asset` is `xmr` when the API answers `XMR`), so it
+  indexes `terms.minimums` and `terms.withdrawal_flat_fees`; a key it does not know stays as the API sent it. A listed
+  order whose key is not a string reads as an unknown asset, as in 1.8.0; an order read or a created order whose key
+  is not a string raises `WagyuResponseValidationError`, as in 1.8.0.
+- `Quote.fee_parts` (`flat`, `percent`): a bridge quote's flat fee and its fee at the percentage rate, as the API
+  states them, in the asset sent. None on a swap quote.
+- `PointsBalance.formula_label`: the points formula's label.
+- `RecentOrder.status`: the row's status (`completed`; None for a status this version does not know).
+- `LeaderboardEntry.total_volume`: the row's `totalVolume`, as a decimal string not rounded to the cent. The API does
+  not document its unit: do not take it for `volume_usd`.
+- `orders.set_refund_address` returns the order read back with `saved_refund_address`: the refund address the API's
+  answer to the write echoed (`RefundAddressSetSwapOrder`, `RefundAddressSetBridgeOrder` or
+  `RefundAddressSetCoinflipOrder`).
+
 ## 1.8.0
 
 The model and methods of `@wagyu-swap/sdk` 1.8.0: auto-delete, and where a delivery window starts.

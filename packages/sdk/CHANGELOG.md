@@ -1,5 +1,53 @@
 # @wagyu-swap/sdk
 
+## 1.9.0
+
+### Minor Changes
+
+- What the API already returns, read into the model instead of dropped. Every change adds a field or a method: no
+  existing field changes type or meaning.
+
+  Migrating: six model types gain a required field, each nullable: `SwapOrder.swap.toAsset` (and so `CreatedOrder`),
+  `OrderSummary.toAsset`, `Quote.feeParts`, `PointsBalance.formulaLabel`, `LeaderboardEntry.totalVolume` and
+  `RecentOrder.status`. Code that only reads what the SDK returns needs no change. Code that builds these objects
+  itself (hand-written models, test mocks, typed fixtures stored from 1.8.0) no longer type-checks until it adds them:
+  `null` is a valid value for each.
+
+  - `SwapOrder.swap.toAsset` and `OrderSummary.toAsset` (`AssetRef { chainId, token, symbol, decimals }`): the asset the
+    order pays out, named even when it states no expected output yet (`swap.to` and `to` are then `null`, never a zero
+    amount). `symbol` and `decimals` are `null` when the response does not state them (decimals that are not an
+    integer within the contract's 0 to 36 included). Check it before paying a created swap. An `AssetRef` is an
+    `AssetInput`: pass it to `swaps.quote`.
+  - The output decimals are read once, for `toAsset` and the output amounts alike: an order or a listed order whose
+    output decimals are not an integer from 0 to 36 reads `swap.to`, `swap.quotedTo` and `to` as `null`, never an amount
+    formatted with them (1.8.0 formatted 37 to 255, and failed the read past 255). So do the amounts received in that
+    asset, when the order states no `deliveredToken`: `swap.received`, the payout transaction's `amount` and each
+    payee's `received`. A created swap that states an expected output with such decimals fails with
+    `WagyuResponseValidationError`.
+  - `swaps.create` reads the response's `product`: a response that is not a swap fails with
+    `WagyuResponseValidationError` (its `createdOrder` names the order), instead of being typed as a swap.
+  - `wagyu.nodes.list()`: the Monero nodes the API recommends for a self-custody wallet (`GET /v2/nodes`), in order of
+    priority. `listNodes` is no longer raw-only.
+  - `bridges.terms()` (`BridgeTerms`): the deposit and withdrawal fee rates in basis points, the flat withdrawal fee and
+    the minimum of each asset key the API states (`withdrawalFlatFees`, `minimums`, as decimal strings), and each asset
+    row whose key this SDK version knows, in the API's order, closed ones included (`deposit.enabled`,
+    `withdrawal.enabled`). `bridges.assets()` still lists the open ones only.
+  - Bridge asset keys match in any case (`XMR` is `xmr`) wherever the API states one: terms, quotes and orders. A bridge
+    order states a key this version knows in lower case (`bridge.asset` is `xmr` when the API answers `XMR`), so it
+    indexes `terms.minimums` and `terms.withdrawalFlatFees`; a key it does not know stays as the API sent it. A listed
+    order whose key is not a string reads as an unknown asset, as in 1.8.0. An order read or a created order whose key
+    is not a string now fails with `WagyuResponseValidationError`, as in the Python SDK: 1.8.0 returned it in
+    `bridge.asset`, typed as a string.
+  - `Quote.feeParts` (`{ flat, percent }`): a bridge quote's flat fee and its fee at the percentage rate, as the API
+    states them, in the asset sent. `null` on a swap quote.
+  - `PointsBalance.formulaLabel`: the points formula's label.
+  - `RecentOrder.status`: the row's status (`completed`; `null` for a status this version does not know).
+  - `LeaderboardEntry.totalVolume`: the row's `totalVolume`, as a decimal string not rounded to the cent (read as a
+    JavaScript number, so past 2^53 it may lose precision). The API does not document its unit: do not take it
+    for `volumeUsd`.
+  - `orders.setRefundAddress` returns the order read back with `savedRefundAddress`: the refund address the API's answer
+    to the write echoed (`RefundAddressSetOrder`).
+
 ## 1.8.0
 
 ### Minor Changes

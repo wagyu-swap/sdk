@@ -34,6 +34,7 @@ describe('points.leaderboard', () => {
         volumeUsd: '1234.57',
         eligibleVolumeUsd: '1200',
         bonusVolumeUsd: '34.5',
+        totalVolume: '1234.567',
         lastOrderAt: NOW,
       },
     ]);
@@ -50,6 +51,20 @@ describe('points.leaderboard', () => {
     await expect(wagyu.points.leaderboard()).resolves.toEqual([]);
     expect(api.requests[0]?.url.search).toBe('');
     await expect(wagyu.points.leaderboard()).rejects.toBeInstanceOf(WagyuResponseValidationError);
+  });
+
+  it('keeps totalVolume to its decimal precision, not rounded to the cent, and reads one that is not a number as null', async () => {
+    const api = fakeApi(
+      json({ data: [{ ...row, totalVolume: 98765.4321 }] }),
+      json({ data: [{ ...row, totalVolume: '98765' }] }),
+    );
+    const wagyu = new Wagyu({ fetch: api.fetch });
+
+    const [kept] = await wagyu.points.leaderboard();
+    expect(kept?.totalVolume).toBe('98765.4321');
+    expect(kept?.volumeUsd).toBe('1234.57');
+    const [unreadable] = await wagyu.points.leaderboard();
+    expect(unreadable?.totalVolume).toBeNull();
   });
 });
 
@@ -75,6 +90,7 @@ describe('recent orders', () => {
 
     expect(recent).toEqual({
       key: 'row-1',
+      status: 'completed',
       from: { symbol: 'BTC', chainId: 20000000000001, amount: { atomic: '1000000', formatted: '0.01' } },
       to: { symbol: 'XMR', chainId: 0, amount: { atomic: '1290000000000', formatted: '1.29' } },
       createdAt: NOW,
@@ -98,6 +114,7 @@ describe('recent orders', () => {
 
     expect(bare).toEqual({
       key: 'row-2',
+      status: 'completed',
       from: { symbol: 'XMR', chainId: null, amount: null },
       to: { symbol: 'HXMR', chainId: null, amount: null },
       createdAt: null,
@@ -106,6 +123,146 @@ describe('recent orders', () => {
     expect(malformed?.from.amount).toBeNull();
     expect(malformed?.to.amount).toBeNull();
     expect(api.requests[0]?.url.pathname).toBe('/v2/bridges/recent');
+  });
+
+  it('keeps each row’s status, and reads one this version does not know as null', async () => {
+    const api = fakeApi(json([row, { ...row, orderId: 'row-3', status: 'settled' }, { ...row, status: 7 }]));
+    const rows = await new Wagyu({ fetch: api.fetch }).swaps.recent();
+    expect(rows.map((each) => each.status)).toEqual(['completed', null, null]);
+  });
+});
+
+describe('nodes.list', () => {
+  it('lists the nodes in the order of priority the API gives, from the public route', async () => {
+    const nodes = ['node-1.example.test:18089', 'https://node-2.example.test:18089'];
+    const api = fakeApi(json({ nodes }));
+    await expect(new Wagyu({ fetch: api.fetch }).nodes.list()).resolves.toEqual(nodes);
+    const [request] = api.requests;
+    expect(`${request?.method} ${request?.url.pathname}`).toBe('GET /v2/nodes');
+    expect(request?.headers.has('x-session-id')).toBe(false);
+  });
+
+  it('leaves out an entry that is not a node, and fails a response without a list', async () => {
+    const api = fakeApi(json({ nodes: ['node-1.example.test:18089', '', 42] }), json({}));
+    const wagyu = new Wagyu({ fetch: api.fetch });
+    await expect(wagyu.nodes.list()).resolves.toEqual(['node-1.example.test:18089']);
+    const error = await wagyu.nodes.list().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(WagyuResponseValidationError);
+    expect((error as WagyuResponseValidationError).operation).toBe('listNodes');
+  });
+
+  it('retries the read after an outage', async () => {
+    const api = fakeApi(
+      json({ code: 'unavailable', error: 'down' }, { status: 503, headers: { 'retry-after': '0' } }),
+      json({ nodes: ['node-1.example.test:18089'] }),
+    );
+    await expect(new Wagyu({ fetch: api.fetch }).nodes.list()).resolves.toEqual(['node-1.example.test:18089']);
+    expect(api.requests).toHaveLength(2);
+  });
+});
+
+describe('bridges.terms', () => {
+  const terms = {
+    fees: {
+      depositFeeRate: 0.001,
+      withdrawalFeeRate: 0.0025,
+      withdrawalFlat: { xmr: 0.0005, trx: 1.5, zec: 0.0001 },
+      withdrawalFlatXmr: 0.0005,
+      withdrawalFlatTrx: 1.5,
+    },
+    minimums: { xmr: 0.01, trx: 10, zec: 0.001 },
+    assets: [
+      { key: 'xmr', deposit: true, withdraw: false },
+      { key: 'trx', deposit: false, withdraw: false },
+      { key: 'zec', deposit: true, withdraw: true },
+    ],
+  };
+
+  it('states the fee rates, the per-asset tables, and every asset, closed ones included', async () => {
+    const api = fakeApi(json(terms), json(terms));
+    const wagyu = new Wagyu({ fetch: api.fetch });
+    const read = await wagyu.bridges.terms();
+
+    expect(read.depositFeeBps).toBe(10);
+    expect(read.withdrawalFeeBps).toBe(25);
+    expect(read.withdrawalFlatFees).toEqual({ xmr: '0.0005', trx: '1.5', zec: '0.0001' });
+    expect(read.minimums).toEqual({ xmr: '0.01', trx: '10', zec: '0.001' });
+    const xmr = read.assets.find((asset) => asset.key === 'xmr');
+    expect(xmr?.deposit).toEqual({
+      enabled: true,
+      feeBps: 10,
+      minimum: { asset: xmr?.native, atomic: '10000000000', formatted: '0.01', usd: null },
+    });
+    expect(xmr?.withdrawal).toMatchObject({ enabled: false, feeBps: 25, flatFee: { atomic: '500000000' } });
+    const closed = read.assets.find((asset) => asset.key === 'trx');
+    expect(closed?.deposit.enabled).toBe(false);
+    expect(closed?.withdrawal.enabled).toBe(false);
+    expect(api.requests[0]?.url.pathname).toBe('/v2/bridges/terms');
+
+    // `assets` still lists the open ones only.
+    const open = await wagyu.bridges.assets();
+    expect(open.map((asset) => asset.key)).not.toContain('trx');
+    expect(open.map((asset) => asset.key)).toContain('xmr');
+  });
+
+  it('matches asset keys in any case, and keeps the keys it does not know in the tables', async () => {
+    const upper = {
+      ...terms,
+      fees: { ...terms.fees, withdrawalFlat: { XMR: 0.0005, Btc: 0.0001 } },
+      minimums: { Xmr: 0.01, BTC: 0.001 },
+      assets: [
+        { key: 'XMR', deposit: true, withdraw: true },
+        { key: 'btc', deposit: true, withdraw: true },
+      ],
+    };
+    const api = fakeApi(json(upper), json(upper));
+    const wagyu = new Wagyu({ fetch: api.fetch });
+    const read = await wagyu.bridges.terms();
+
+    expect(read.assets.map((asset) => asset.key)).toEqual(['xmr']);
+    expect(read.assets[0]?.deposit.minimum?.formatted).toBe('0.01');
+    expect(read.assets[0]?.withdrawal.flatFee?.formatted).toBe('0.0005');
+    expect(read.minimums).toEqual({ xmr: '0.01', btc: '0.001' });
+    expect(read.withdrawalFlatFees).toEqual({ xmr: '0.0005', btc: '0.0001' });
+    await expect(wagyu.bridges.assets()).resolves.toMatchObject([{ key: 'xmr', deposit: { enabled: true } }]);
+  });
+
+  it('leaves out a table entry that is not an amount', async () => {
+    const odd = { ...terms, minimums: { xmr: -1, trx: 'ten', zec: '0.5' } };
+    const api = fakeApi(json(odd));
+    const read = await new Wagyu({ fetch: api.fetch }).bridges.terms();
+    expect(read.minimums).toEqual({ zec: '0.5' });
+    expect(read.assets.find((asset) => asset.key === 'xmr')?.deposit.minimum).toBeNull();
+  });
+
+  it('skips a row without a string key, and reads a missing flag as closed', async () => {
+    const rows = [
+      { key: ['xmr'], deposit: true, withdraw: false },
+      { deposit: true, withdraw: false },
+      'xmr',
+      { key: 'xmr', withdraw: true },
+    ];
+    const api = fakeApi(json({ ...terms, assets: rows }));
+    const read = await new Wagyu({ fetch: api.fetch }).bridges.terms();
+    expect(read.assets.map((asset) => [asset.key, asset.deposit.enabled, asset.withdrawal.enabled])).toEqual([
+      ['xmr', false, true],
+    ]);
+  });
+
+  it('lists a key listed twice as stated, and assets keeps the open row', async () => {
+    const rows = [
+      { key: 'xmr', deposit: false, withdraw: false },
+      { key: 'XMR', deposit: true, withdraw: false },
+    ];
+    const api = fakeApi(json({ ...terms, assets: rows }), json({ ...terms, assets: rows }));
+    const wagyu = new Wagyu({ fetch: api.fetch });
+    const read = await wagyu.bridges.terms();
+    expect(read.assets.map((asset) => [asset.key, asset.deposit.enabled])).toEqual([
+      ['xmr', false],
+      ['xmr', true],
+    ]);
+    const open = await wagyu.bridges.assets();
+    expect(open.map((asset) => [asset.key, asset.deposit.enabled])).toEqual([['xmr', true]]);
   });
 });
 

@@ -392,6 +392,23 @@ describe('writes return the order', () => {
     expect(api.requests.map((request) => request.method)).toEqual(['PUT', 'GET']);
   });
 
+  it('exposes the refund address the answer to the write echoes, next to the order read back', async () => {
+    const api = fakeApi(
+      json({ ok: true, refundAddress: 'bc1qrefund' }),
+      json(wire('swap-processing-confirming')),
+      json({ ok: true }),
+      json(wire('swap-processing-confirming')),
+    );
+    const wagyu = new Wagyu({ fetch: api.fetch });
+    const order = await wagyu.orders.setRefundAddress(owner, 'bc1qrefund');
+    expect(order.savedRefundAddress).toBe('bc1qrefund');
+    expect(order).toMatchObject({ id: 'SWPROCESSI', status: 'processing' });
+    // An answer that does not echo it states none.
+    await expect(wagyu.orders.setRefundAddress(owner, 'bc1qrefund')).resolves.toMatchObject({
+      savedRefundAddress: null,
+    });
+  });
+
   it.each(WRITES)('%s writes once, then reads the order back', async (_name, write, method, path) => {
     const api = fakeApi(json({ ok: true }), json(wire('swap-processing-confirming')));
     const order = await write(new Wagyu({ fetch: api.fetch }), owner);
@@ -511,6 +528,7 @@ describe('points', () => {
       eligibleVolumeUsd: '2400.5',
       bonusVolumeUsd: '100',
       pointsPerUsd: '1',
+      formulaLabel: 'example',
       lastOrderAt: '2026-11-27T12:00:00.000Z',
     });
     expect(api.requests[0]?.method).toBe('GET');
@@ -671,6 +689,104 @@ describe('creating and quoting', () => {
       refundAddress: 'bc1qrefund',
     });
     expect(order.refundAddress).toBe('bc1qrefund');
+  });
+
+  it('names the asset a created swap pays out even when it states no expected output', async () => {
+    const api = fakeApi(json(createdWire('created-swap-no-expected-output')));
+    // The model comes from the response alone: the asset it names is the one to check before paying.
+    const order = await new Wagyu({ fetch: api.fetch }).swaps.create({
+      from: 'XMR',
+      to: { chain: 'arbitrum' },
+      amount: '1',
+      recipient: '0x7e5f00000000000000000000000000000000a11c',
+    });
+    expect(order.type === 'swap' && order.swap.to).toBeNull();
+    expect(order.type === 'swap' && order.swap.toAsset).toEqual({
+      chainId: 42161,
+      token: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
+      symbol: 'USDC',
+      decimals: 6,
+    });
+  });
+
+  it('fails a create whose response is not a swap, and still names the order it created', async () => {
+    const wireCreated = { ...createdWire('created-swap'), product: 'bridge' };
+    const api = fakeApi(json(wireCreated));
+    const error = await new Wagyu({ fetch: api.fetch }).swaps
+      .create({ from: 'BTC', to: 'XMR', amount: '0.01', recipient: '4Arecipient' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(WagyuResponseValidationError);
+    expect(error).toMatchObject({
+      operation: 'createSwapOrder',
+      createdOrder: { id: 'SWNEW001', sessionId: '3f6e2a9c-1b7d-4e0a-9c2f-8d1e5b7a4c60' },
+    });
+    expect(String(error)).toMatch(/the create answered a "bridge" order, not a swap/);
+  });
+
+  it('fails a created swap whose expected output it cannot format, and still names the order it created', async () => {
+    const api = fakeApi(json({ ...createdWire('created-swap'), toTokenDecimals: 37 }));
+    const error = await new Wagyu({ fetch: api.fetch }).swaps
+      .create({ from: 'BTC', to: 'XMR', amount: '0.01', recipient: '4Arecipient' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(WagyuResponseValidationError);
+    expect(error).toMatchObject({
+      operation: 'createSwapOrder',
+      createdOrder: { id: 'SWNEW001', sessionId: '3f6e2a9c-1b7d-4e0a-9c2f-8d1e5b7a4c60' },
+    });
+    expect(String(error)).toMatch(/without readable decimals/);
+  });
+
+  it('states a bridge quote’s flat and percentage fees apart, in the asset sent', async () => {
+    const api = fakeApi(
+      json({
+        asset: 'xmr',
+        direction: 'withdraw',
+        grossAtomic: '10000000000000',
+        netAtomic: '9974500000000',
+        feeAtomic: '25500000000',
+        flatFeeAtomic: '500000000',
+        percentFeeAtomic: '25000000000',
+        feePercent: 0.25,
+        minimumAtomic: '10000000000',
+        belowMinimum: false,
+        available: true,
+      }),
+    );
+    const quote = await new Wagyu({ fetch: api.fetch }).bridges.quote({
+      asset: 'XMR',
+      direction: 'withdraw',
+      amount: '10',
+    });
+    expect(quote.feeParts?.flat).toMatchObject({ atomic: '500000000', formatted: '0.0005' });
+    expect(quote.feeParts?.percent).toMatchObject({ atomic: '25000000000', formatted: '0.025' });
+    expect(quote.feeParts?.flat?.asset).toEqual(quote.from.asset);
+    expect(quote.fees).toEqual([
+      { type: 'wagyu', amount: expect.objectContaining({ atomic: '25500000000' }), usd: null },
+    ]);
+    expect(quote.feeBps).toBe(25);
+  });
+
+  it('reads a bridge fee part that is not an atomic amount as null', async () => {
+    const api = fakeApi(
+      json({
+        asset: 'xmr',
+        direction: 'deposit',
+        grossAtomic: '1000',
+        netAtomic: null,
+        feeAtomic: null,
+        flatFeeAtomic: null,
+        percentFeeAtomic: '0.5',
+        feePercent: null,
+        minimumAtomic: '10000000000',
+        belowMinimum: true,
+      }),
+    );
+    const quote = await new Wagyu({ fetch: api.fetch }).bridges.quote({
+      asset: 'xmr',
+      direction: 'deposit',
+      amount: 1n,
+    });
+    expect(quote.feeParts).toEqual({ flat: null, percent: null });
   });
 
   it('fails the read of a bridge order or quote whose direction this version does not know', async () => {

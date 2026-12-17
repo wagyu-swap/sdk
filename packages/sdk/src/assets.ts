@@ -79,14 +79,26 @@ export function bridgeAssetKey(asset: string): BridgeAssetKey {
 }
 
 /**
+ * A bridge asset key the API states, as this SDK version knows it (lower-case: `XMR` is `xmr`), or `undefined` for a
+ * key it does not know, or a value that is not a string.
+ */
+export function knownBridgeKey(asset: unknown): BridgeAssetKey | undefined {
+  if (typeof asset !== 'string') return undefined;
+  const key = asset.trim().toLowerCase();
+  return isBridgeAssetKey(key) ? key : undefined;
+}
+
+/**
  * A bridge asset's coin and its wrapped token on Hyperliquid (in the coin's units), or `undefined` for a key this SDK
- * version does not know: its decimals are never guessed. `wrappedSymbol` overrides the wrapped token's symbol when the
- * API states it.
+ * version does not know (or a value that is not a string): its decimals are never guessed. Keys match in any case
+ * (`XMR` is `xmr`). `wrappedSymbol` overrides the wrapped token's symbol when the API states it.
  */
 export function bridgeAssets(
-  key: string,
+  asset: unknown,
   wrappedSymbol?: string | null,
 ): { native: Asset; wrapped: Asset } | undefined {
+  const key = knownBridgeKey(asset);
+  if (key === undefined) return undefined;
   const chainId = BRIDGE_NATIVE.get(key);
   const native = chainId === undefined ? undefined : nativeAsset(chainId);
   if (native === undefined) return undefined;

@@ -40,6 +40,7 @@ def test_reads_the_ranked_rows_like_a_points_balance_with_the_limit_asked(api: F
             "volumeUsd": "1234.57",
             "eligibleVolumeUsd": "1200",
             "bonusVolumeUsd": "34.5",
+            "totalVolume": "1234.567",
             "lastOrderAt": NOW,
         }
     ]
@@ -57,6 +58,19 @@ def test_sends_no_limit_when_none_is_asked_and_fails_the_read_of_a_rank_that_is_
     with pytest.raises(WagyuResponseValidationError) as caught:
         wagyu.points.leaderboard()
     assert caught.value.operation == "getPointsLeaderboard"
+
+
+def test_keeps_total_volume_to_its_decimal_precision_and_reads_one_that_is_not_a_number_as_none(api: FakeApi) -> None:
+    api.queue(
+        respond({"data": [{**LEADER, "totalVolume": 98765.4321}]}),
+        respond({"data": [{**LEADER, "totalVolume": "98765"}]}),
+    )
+    wagyu = Wagyu(http_client=api.client())
+
+    [kept] = wagyu.points.leaderboard()
+    assert (kept.total_volume, kept.volume_usd) == ("98765.4321", "1234.57")
+    [unreadable] = wagyu.points.leaderboard()
+    assert unreadable.total_volume is None
 
 
 # --- recent orders ----------------------------------------------------------------------------------------------------
@@ -85,6 +99,7 @@ def test_reads_each_recent_row_with_a_key_that_is_not_an_order_id_and_its_amount
 
     assert recent.model_dump(mode="json", by_alias=True) == {
         "key": "row-1",
+        "status": "completed",
         "from": {"symbol": "BTC", "chainId": 20000000000001, "amount": {"atomic": "1000000", "formatted": "0.01"}},
         "to": {"symbol": "XMR", "chainId": 0, "amount": {"atomic": "1290000000000", "formatted": "1.29"}},
         "createdAt": NOW,
@@ -110,6 +125,7 @@ def test_reads_an_amount_without_decimals_or_that_is_not_atomic_as_none_and_a_mi
 
     assert bare.model_dump(mode="json", by_alias=True) == {
         "key": "row-2",
+        "status": "completed",
         "from": {"symbol": "XMR", "chainId": None, "amount": None},
         "to": {"symbol": "HXMR", "chainId": None, "amount": None},
         "createdAt": None,
@@ -117,6 +133,74 @@ def test_reads_an_amount_without_decimals_or_that_is_not_atomic_as_none_and_a_mi
     }
     assert (malformed.from_.amount, malformed.to.amount) == (None, None)
     assert api.requests[0].url.path == "/v2/bridges/recent"
+
+
+def test_keeps_each_recent_rows_status_and_reads_one_this_version_does_not_know_as_none(api: FakeApi) -> None:
+    api.queue(respond([RECENT, {**RECENT, "orderId": "row-3", "status": "settled"}, {**RECENT, "status": 7}]))
+    rows = Wagyu(http_client=api.client()).swaps.recent()
+    assert [row.status for row in rows] == ["completed", None, None]
+
+
+# --- nodes.list -------------------------------------------------------------------------------------------------------
+
+NODES = ["node-1.example.test:18089", "https://node-2.example.test:18089"]
+
+
+def test_lists_the_nodes_in_the_order_of_priority_the_api_gives_from_the_public_route(api: FakeApi) -> None:
+    api.queue(respond({"nodes": NODES}))
+    assert Wagyu(http_client=api.client()).nodes.list() == NODES
+    request = api.requests[0]
+    assert (request.method, request.url.path) == ("GET", "/v2/nodes")
+    assert "x-session-id" not in request.headers
+
+
+def test_leaves_out_an_entry_that_is_not_a_node_and_fails_a_response_without_a_list(api: FakeApi) -> None:
+    api.queue(respond({"nodes": [NODES[0], "", 42]}), respond({}))
+    wagyu = Wagyu(http_client=api.client())
+    assert wagyu.nodes.list() == [NODES[0]]
+    with pytest.raises(WagyuResponseValidationError) as caught:
+        wagyu.nodes.list()
+    assert caught.value.operation == "listNodes"
+
+
+async def test_the_async_client_lists_the_nodes(api: FakeApi) -> None:
+    api.queue(respond({"nodes": NODES}))
+    async with AsyncWagyu(http_client=api.async_client()) as wagyu:
+        assert await wagyu.nodes.list() == NODES
+
+
+# --- bridges.terms ----------------------------------------------------------------------------------------------------
+
+BRIDGE_TERMS = {
+    "fees": {
+        "depositFeeRate": 0.001,
+        "withdrawalFeeRate": 0.0025,
+        "withdrawalFlat": {"xmr": 0.0005, "trx": 1.5, "zec": 0.0001},
+        "withdrawalFlatXmr": 0.0005,
+        "withdrawalFlatTrx": 1.5,
+    },
+    "minimums": {"xmr": 0.01, "trx": 10, "zec": 0.001},
+    "assets": [
+        {"key": "xmr", "deposit": True, "withdraw": False},
+        {"key": "trx", "deposit": False, "withdraw": False},
+        {"key": "zec", "deposit": True, "withdraw": True},
+    ],
+}
+
+
+def test_states_the_bridge_fee_rates_the_per_asset_tables_and_every_asset_closed_ones_included(api: FakeApi) -> None:
+    api.queue(respond(BRIDGE_TERMS), respond(BRIDGE_TERMS))
+    wagyu = Wagyu(http_client=api.client())
+    terms = wagyu.bridges.terms()
+
+    assert (terms.deposit_fee_bps, terms.withdrawal_fee_bps) == (10, 25)
+    assert terms.withdrawal_flat_fees == {"xmr": "0.0005", "trx": "1.5", "zec": "0.0001"}
+    assert terms.minimums == {"xmr": "0.01", "trx": "10", "zec": "0.001"}
+    closed = next(asset for asset in terms.assets if asset.key == "trx")
+    assert (closed.deposit.enabled, closed.withdrawal.enabled) == (False, False)
+    assert api.requests[0].url.path == "/v2/bridges/terms"
+    # `assets` still lists the open ones only.
+    assert "trx" not in [asset.key for asset in wagyu.bridges.assets()]
 
 
 # --- swaps.route_stats ------------------------------------------------------------------------------------------------
