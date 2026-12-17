@@ -7712,7 +7712,7 @@
             }
           },
           "400": {
-            "description": "Invalid request. With `code: invalid_request`, its `reason` can be `too_many_payees`: the request names more addresses than this route pays now (a route that is never split, or one not split for anyone yet). `maxPayees` says how many it may (the same number as a quote's `payees.maxCount`); split between at most that many, or send `toAddress`/omit `payeeSharesBps` when it is 1. `split_token_unsupported`: the output token cannot be split between payees on this route (`param` is `toToken`, `maxPayees` is 1): pay it to one address, or choose a token the route splits (the terms' `payoutOptions[].toTokens` names them).",
+            "description": "Invalid request. With `code: invalid_request`, its `reason` can be `too_many_payees`: the request names more addresses than this route pays now (a route that is never split, or one not split for anyone yet). `maxPayees` says how many it may (the same number as a quote's `payees.maxCount`); split between at most that many, or send `toAddress`/omit `payeeSharesBps` when it is 1. `split_token_unsupported`: the output token cannot be split between payees on this route (`param` is `toToken`, `maxPayees` is 1): pay it to one address, or choose a token the route splits (the terms' `payoutOptions[].toTokens` names them). `amount_above_maximum`: the swap is worth more than the most one order may be, which the message names in USD (`param` is the amount field sent, `fromAmount` or `toAmount`): ask for a smaller amount.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7925,7 +7925,7 @@
             }
           },
           "400": {
-            "description": "Invalid request. With `code: invalid_request`, its `reason` can be `too_many_payees`: the request names more addresses than this route pays now (a route that is never split, or one not split for anyone yet). `maxPayees` says how many it may (the same number as a quote's `payees.maxCount`); split between at most that many, or send `toAddress`/omit `payeeSharesBps` when it is 1. `split_token_unsupported`: the output token cannot be split between payees on this route (`param` is `toToken`, `maxPayees` is 1): pay it to one address, or choose a token the route splits (the terms' `payoutOptions[].toTokens` names them).",
+            "description": "Invalid request. With `code: invalid_request`, its `reason` can be `too_many_payees`: the request names more addresses than this route pays now (a route that is never split, or one not split for anyone yet). `maxPayees` says how many it may (the same number as a quote's `payees.maxCount`); split between at most that many, or send `toAddress`/omit `payeeSharesBps` when it is 1. `split_token_unsupported`: the output token cannot be split between payees on this route (`param` is `toToken`, `maxPayees` is 1): pay it to one address, or choose a token the route splits (the terms' `payoutOptions[].toTokens` names them). `amount_above_maximum`: the swap is worth more than the most one order may be, which the message names in USD (`param` is the amount field sent, `fromAmount` or `toAmount`): ask for a smaller amount.",
             "content": {
               "application/json": {
                 "schema": {
