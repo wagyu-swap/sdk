@@ -38,7 +38,7 @@ None, so a dump or a construction from 1.8.0 still validates.
 - `PointsBalance.formula_label`: the points formula's label.
 - `RecentOrder.status`: the row's status (`completed`; None for a status this version does not know).
 - `LeaderboardEntry.total_volume`: the row's `totalVolume`, as a decimal string not rounded to the cent. The API does
-  not document its unit: it is not `volume_usd`.
+  not document its unit: do not take it for `volume_usd`.
 - `orders.set_refund_address` returns the order read back with `saved_refund_address`: the refund address the API's
   answer to the write echoed (`RefundAddressSetSwapOrder`, `RefundAddressSetBridgeOrder` or
   `RefundAddressSetCoinflipOrder`).

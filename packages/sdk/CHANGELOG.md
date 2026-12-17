@@ -43,7 +43,8 @@
   - `PointsBalance.formulaLabel`: the points formula's label.
   - `RecentOrder.status`: the row's status (`completed`; `null` for a status this version does not know).
   - `LeaderboardEntry.totalVolume`: the row's `totalVolume`, as a decimal string not rounded to the cent (read as a
-    JavaScript number, so past 2^53 it may lose precision). The API does not document its unit: it is not `volumeUsd`.
+    JavaScript number, so past 2^53 it may lose precision). The API does not document its unit: do not take it
+    for `volumeUsd`.
   - `orders.setRefundAddress` returns the order read back with `savedRefundAddress`: the refund address the API's answer
     to the write echoed (`RefundAddressSetOrder`).
 
