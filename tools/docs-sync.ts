@@ -29,6 +29,7 @@ const TO_PYTHON: ReadonlyArray<readonly [typescript: string, python: string]> = 
   ['retryAfter', 'retry_after'],
   ['rateLimitResource', 'rate_limit_resource'],
   ['maxPayees', 'max_payees'],
+  ['shortMessage', 'short_message'],
   ['toTokens', 'to_tokens'],
   ['requestId', 'request_id'],
 ];
@@ -45,6 +46,7 @@ const PYTHON_FIELDS: readonly (readonly string[])[] = [
   ['param'],
   ['max_payees'],
   ['to_tokens'],
+  ['short_message'],
   ['request_id'],
 ];
 

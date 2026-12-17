@@ -600,4 +600,30 @@ describe('swaps.terms payoutOptions', () => {
       maxPayees: 1,
     });
   });
+
+  it('reads an amount_above_maximum refusal: the amount field sent, and the limit in the message', async () => {
+    const api = fakeApi(
+      json(
+        {
+          code: 'invalid_request',
+          error: 'Amount is above the maximum (1000000000 USD).',
+          param: 'fromAmount',
+          reason: 'amount_above_maximum',
+        },
+        { status: 400 },
+      ),
+    );
+    const error = await new Wagyu({ fetch: api.fetch }).swaps
+      .quote({ from: 'BTC', to: 'XMR', amount: '100000' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(WagyuApiError);
+    expect(error).toMatchObject({
+      operation: 'quoteSwap',
+      code: 'invalid_request',
+      reason: 'amount_above_maximum',
+      param: 'fromAmount',
+      shortMessage: 'Amount is above the maximum (1000000000 USD).',
+    });
+  });
 });

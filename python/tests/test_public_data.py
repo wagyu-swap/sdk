@@ -591,3 +591,29 @@ def test_reads_a_split_token_unsupported_refusal_the_output_token_is_paid_to_one
         "toToken",
         1,
     )
+
+
+def test_reads_an_amount_above_maximum_refusal_the_amount_field_sent_and_the_limit_in_the_message(
+    api: FakeApi,
+) -> None:
+    api.queue(
+        respond(
+            {
+                "code": "invalid_request",
+                "error": "Amount is above the maximum (1000000000 USD).",
+                "param": "fromAmount",
+                "reason": "amount_above_maximum",
+            },
+            400,
+        ),
+    )
+    with pytest.raises(WagyuApiError) as caught:
+        Wagyu(http_client=api.client()).swaps.quote("BTC", "XMR", amount="100000")
+    error = caught.value
+    assert (error.operation, error.code, error.reason, error.param, error.short_message) == (
+        "quoteSwap",
+        "invalid_request",
+        "amount_above_maximum",
+        "fromAmount",
+        "Amount is above the maximum (1000000000 USD).",
+    )

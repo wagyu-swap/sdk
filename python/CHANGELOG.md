@@ -3,6 +3,18 @@
 From 1.2.0, the Python SDK has the version number of the `@wagyu-swap/sdk` release whose model and methods it has.
 1.0.0 has those of `@wagyu-swap/sdk` 1.1.0.
 
+## 1.9.1 (unreleased)
+
+The model and methods of `@wagyu-swap/sdk` 1.9.1. Documentation only: a new refusal, `amount_above_maximum`.
+
+- A swap quote or create worth more than the most one order may be can raise a `WagyuApiError` with `code`
+  `"invalid_request"`, `reason == "amount_above_maximum"` and `param` the amount field sent (`"fromAmount"` or
+  `"toAmount"`); its `short_message` names the limit in USD. Only some pairs answer with this reason: on most, the route
+  lookup answers first, and a very large amount gets `no_route`. Treat both the same way: ask for a smaller amount, and
+  do not retry the same one. The maximum applies only when Wagyu can value the amount in USD: an order in a token it
+  has no price for can be accepted without it. The failure table says so.
+- No change to the package's API: `reason` is already an open set.
+
 ## 1.9.0
 
 The model and methods of `@wagyu-swap/sdk` 1.9.0: what the API already returns, read into the model instead of dropped.
